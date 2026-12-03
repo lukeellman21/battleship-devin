@@ -15,6 +15,8 @@
   --hit: #f25f5c;
   --miss: #b9c9dd;
   --sunk: #6b1d2a;
+  --sunk-edge: #e0626f;
+  --sunk-mark: #ffd6d4;
   --warn: #fbbf24;
   --win: #34d399;
   --cell: clamp(24px, 3.6vw, 38px);
@@ -167,7 +169,7 @@ kbd {
 }
 
 .fleet { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.fleet li { display: flex; gap: 2px; }
+.fleet li { position: relative; display: flex; gap: 2px; transition: opacity 0.3s; }
 .fleet i {
   width: 6px;
   height: 10px;
@@ -176,7 +178,18 @@ kbd {
   transition: background 0.3s;
 }
 .fleet i.hit { background: var(--hit); }
-.fleet li.sunk i { background: #4a2430; }
+.fleet li.sunk { opacity: 0.55; }
+.fleet li.sunk::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--sunk-mark);
+}
 
 .board-wrap { position: relative; }
 .board {
@@ -220,7 +233,8 @@ kbd {
 .cell.preview { background: rgba(56, 189, 248, 0.45); box-shadow: inset 0 0 0 1px var(--accent); }
 .cell.preview-invalid { background: rgba(242, 95, 92, 0.4); box-shadow: inset 0 0 0 1px var(--hit); }
 
-/* Shot markers: miss = small dot, hit = red core with a ring. */
+/* Shot markers: miss = small dot, hit = glowing red core, sunk = pale X
+   across the revealed ship. */
 .cell.miss::after, .cell.hit::after {
   content: "";
   position: absolute;
@@ -244,13 +258,34 @@ kbd {
   box-shadow: 0 0 10px rgba(242, 95, 92, 0.75);
   animation: blast 0.45s ease-out;
 }
-.cell.sunk, .cell.ship.sunk { background: var(--sunk); box-shadow: inset 0 0 0 1px #a83a4b; }
-.cell.sunk::after { box-shadow: none; opacity: 0.9; }
+.cell.sunk, .cell.ship.sunk {
+  background: var(--sunk);
+  box-shadow: inset 0 0 0 2px var(--sunk-edge);
+  animation: sink-flash 0.6s ease-out;
+}
+.cell.sunk::after, .swatch-sunk::after {
+  width: 52%;
+  height: 52%;
+  border-radius: 0;
+  background:
+    linear-gradient(45deg, transparent 42%, var(--sunk-mark) 42% 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, var(--sunk-mark) 42% 58%, transparent 58%);
+  box-shadow: none;
+}
+.cell.sunk::after { animation: sink 0.45s ease-out; }
 
 @keyframes blast {
   0% { transform: scale(0.2); opacity: 0; box-shadow: 0 0 0 0 rgba(242, 95, 92, 0.9); }
   60% { transform: scale(1.25); opacity: 1; }
   100% { transform: scale(1); box-shadow: 0 0 10px rgba(242, 95, 92, 0.75); }
+}
+@keyframes sink {
+  0% { transform: scale(1.6) rotate(-45deg); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes sink-flash {
+  0% { background: var(--hit); }
+  100% { background: var(--sunk); }
 }
 @keyframes drop {
   0% { transform: scale(2.4); opacity: 0; }
@@ -295,7 +330,7 @@ kbd {
   box-shadow: inset 0 0 0 1px var(--grid-line);
 }
 .swatch-ship { background: var(--ship); }
-.swatch-hit::after, .swatch-miss::after {
+.swatch-hit::after, .swatch-miss::after, .swatch-sunk::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -304,7 +339,8 @@ kbd {
 }
 .swatch-hit::after { width: 8px; height: 8px; background: var(--hit); }
 .swatch-miss::after { width: 4px; height: 4px; background: var(--miss); }
-.swatch-sunk { background: var(--sunk); }
+.swatch-sunk::after { border-radius: 0; }
+.swatch-sunk { background: var(--sunk); box-shadow: inset 0 0 0 2px var(--sunk-edge); }
 
 /* Result dialog */
 .result {
