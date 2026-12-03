@@ -58,8 +58,12 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
 
       // aria-disabled instead of disabled: a disabled button drops keyboard
       // focus, which would reset the player's position after every turn.
-      const inactive = String(!interactive(r, c));
+      // Inactive cells leave the Tab order but keep focus if they have it.
+      const active = interactive(r, c);
+      const inactive = String(!active);
       if (el.getAttribute('aria-disabled') !== inactive) el.setAttribute('aria-disabled', inactive);
+      const tabIndex = active ? 0 : -1;
+      if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
       const state = sunk ? 'sunk' : shot ?? (showShip ? `${ship.name}` : 'water');
       const ariaLabel = `${coordName(r, c)}, ${state}`;
       if (el.getAttribute('aria-label') !== ariaLabel) el.setAttribute('aria-label', ariaLabel);

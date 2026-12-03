@@ -11,6 +11,7 @@ function fakeCells() {
       return {
         className: '',
         disabled: false,
+        tabIndex: 0,
         setAttribute: (k, v) => { attrs[k] = String(v); },
         getAttribute: (k) => attrs[k] ?? null,
       };
@@ -57,4 +58,19 @@ test('cell labels announce coordinates and shot results', () => {
   renderBoard(cells, game.enemyBoard, { revealShips: false });
   assert.match(cells[r][c].getAttribute('aria-label'), /, hit$/);
   assert.match(cells[r][c].className, /\bhit\b/);
+});
+
+test('inactive cells are skipped by Tab; active cells are reachable', () => {
+  const game = new Game({ rng: createRng(3) });
+  game.randomizePlayerFleet();
+  game.startBattle();
+  const playerCells = fakeCells();
+  const enemyCells = fakeCells();
+  renderBoard(playerCells, game.playerBoard, { revealShips: true, interactive: () => false });
+  renderBoard(enemyCells, game.enemyBoard, {
+    revealShips: false,
+    interactive: (r, c) => game.canPlayerFire(r, c),
+  });
+  for (const row of playerCells) for (const cell of row) assert.equal(cell.tabIndex, -1);
+  for (const row of enemyCells) for (const cell of row) assert.equal(cell.tabIndex, 0);
 });

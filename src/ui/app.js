@@ -168,6 +168,7 @@ el.start.addEventListener('click', () => {
   hover = null;
   setStatus('Battle stations! Fire at the enemy waters.');
   render();
+  enemyCells[0][0].focus();
 });
 
 // --- Battle ----------------------------------------------------------------
