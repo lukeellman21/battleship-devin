@@ -5,7 +5,7 @@ import { HuntTargetAI } from '../src/game/ai.js';
 import { Board, placeFleetRandomly } from '../src/game/board.js';
 import { createRng, randomInt } from '../src/game/rng.js';
 import { HORIZONTAL, VERTICAL } from '../src/game/ships.js';
-import { boardWith, playOut, randomGame } from './helpers.js';
+import { boardWith, crowdedBoard, playOut, randomGame } from './helpers.js';
 
 const miss = { outcome: 'miss' };
 const hit = { outcome: 'hit' };
@@ -234,4 +234,50 @@ test('the AI is much stronger than a random shooter', () => {
   assert.ok(aiAvg < 70, `AI average ${aiAvg.toFixed(1)} shots`);
   assert.ok(aiAvg < randomAvg * 0.75, `AI ${aiAvg.toFixed(1)} vs random ${randomAvg.toFixed(1)}`);
   console.log(`# AI average ${aiAvg.toFixed(1)} shots, random ${randomAvg.toFixed(1)}`);
+});
+
+test('the AI never writes off a hit on a ship that is still afloat', () => {
+  // Ground truth from the board: a cell the AI believes is 'sunk' must belong
+  // to a ship that really is sunk.
+  const check = (ai, board, label) => {
+    while (!board.allSunk()) {
+      const { row, col } = ai.nextShot();
+      ai.recordResult(row, col, board.receiveShot(row, col));
+      for (const ship of board.ships) {
+        if (board.isSunk(ship)) continue;
+        for (const [r, c] of ship.cells) {
+          assert.notEqual(ai.knowledgeAt(r, c), 'sunk', `${label}: ${ship.name} cell ${r},${c} marked sunk while afloat`);
+        }
+      }
+    }
+  };
+  for (let seed = 1; seed <= 2000; seed++) {
+    const board = placeFleetRandomly(new Board(), createRng(seed));
+    check(new HuntTargetAI({ rng: createRng(seed * 13 + 5) }), board, `seed ${seed}`);
+  }
+  // Crowded fleets, where a sink can complete two crossing lines of hits.
+  // Seeds 3296, 3421, 7121, 8541, 10854, 10870, 11031, 12173 and 18993 used to fail.
+  for (let seed = 1; seed <= 20000; seed++) {
+    check(new HuntTargetAI({ rng: createRng(seed * 13 + 5) }), crowdedBoard(seed), `crowded seed ${seed}`);
+  }
+});
+
+test('a sink that fits two lines of hits writes off only the final shot', () => {
+  // Destroyer vertical at (4,1)-(5,1); Submarine horizontal at (5,2)-(5,4).
+  // Seed 3296 with a crowded board reaches this state: (4,1) and (5,2) are hit,
+  // then (5,1) sinks the Destroyer. Both [(4,1),(5,1)] and [(5,1),(5,2)] fit.
+  const board = crowdedBoard(3296);
+  const ai = new HuntTargetAI({ rng: createRng(3296 * 13 + 5) });
+  let sinkAt = null;
+  while (!sinkAt) {
+    const { row, col } = ai.nextShot();
+    const result = board.receiveShot(row, col);
+    ai.recordResult(row, col, result);
+    if (result.outcome === 'sunk' && result.ship.length === 2) sinkAt = { row, col };
+  }
+  assert.deepEqual(sinkAt, { row: 5, col: 1 });
+  assert.equal(ai.knowledgeAt(5, 1), 'sunk');
+  assert.equal(ai.knowledgeAt(5, 2), 'hit', 'Submarine hit must stay live');
+  assert.equal(ai.knowledgeAt(4, 1), 'hit', 'ambiguous, so not written off');
+  assert.equal(ai.mode, 'target');
 });

@@ -46,6 +46,11 @@ export class HuntTargetAI {
     return this.#remaining.length ? Math.min(...this.#remaining) : 1;
   }
 
+  /** What the AI believes about a cell: 'unknown' | 'miss' | 'hit' | 'sunk'. */
+  knowledgeAt(row, col) {
+    return ['unknown', 'miss', 'hit', 'sunk'][this.#grid[row][col]];
+  }
+
   nextShot() {
     if (this.#pending) throw new Error('Previous shot result not recorded yet');
     const candidates = this.#targetCandidates() ?? this.#huntCandidates();
@@ -151,31 +156,29 @@ export class HuntTargetAI {
     return pick(this.#rng, open.filter((cells) => cells.length === fewest));
   }
 
-  // Work out which hit cells belong to the ship that just sank, using only the
-  // line of hits through the final shot. The final shot is assumed to be at an
-  // end of the ship, which is how target mode extends lines.
+  // Work out which hit cells belong to the ship that just sank. The ship
+  // contains the final shot and lies along a line of hits through it. Only
+  // write off other cells when exactly one placement fits; otherwise keep them
+  // as live hits so a damaged neighbour is never forgotten.
   #markSunk(row, col, length) {
-    const runs = AXES.map(([dr, dc]) => {
+    const options = [];
+    for (const [dr, dc] of AXES) {
       const before = [];
       let r = row - dr, c = col - dc;
       while (this.#isHit(r, c)) { before.unshift([r, c]); r -= dr; c -= dc; }
       const after = [];
       r = row + dr; c = col + dc;
       while (this.#isHit(r, c)) { after.push([r, c]); r += dr; c += dc; }
-      return { cells: [...before, [row, col], ...after], index: before.length };
-    });
-    const fitting = runs.filter((run) => run.cells.length >= length);
-    const run =
-      fitting.find((x) => x.cells.length === length) ?? fitting[0] ?? null;
-    if (!run) {
-      this.#grid[row][col] = SUNK;
-      return;
+      const cells = [...before, [row, col], ...after];
+      const index = before.length;
+      const first = Math.max(0, index - length + 1);
+      const last = Math.min(index, cells.length - length);
+      for (let start = first; start <= last; start++) {
+        options.push(cells.slice(start, start + length));
+      }
     }
-    const { cells, index } = run;
-    const startsHere = index + length <= cells.length ? index : null;
-    const endsHere = index - length + 1 >= 0 ? index - length + 1 : null;
-    const start = cells.length === length ? 0 : (endsHere ?? startsHere);
-    for (const [r, c] of cells.slice(start, start + length)) this.#grid[r][c] = SUNK;
+    const sunkCells = options.length === 1 ? options[0] : [[row, col]];
+    for (const [r, c] of sunkCells) this.#grid[r][c] = SUNK;
   }
 }
 

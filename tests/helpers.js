@@ -1,6 +1,6 @@
 import { Board, placeFleetRandomly } from '../src/game/board.js';
 import { HuntTargetAI } from '../src/game/ai.js';
-import { createRng } from '../src/game/rng.js';
+import { createRng, randomInt } from '../src/game/rng.js';
 import { FLEET } from '../src/game/ships.js';
 
 export function boardWith(placements) {
@@ -28,4 +28,23 @@ export function randomGame(seed) {
   const board = placeFleetRandomly(new Board(), createRng(seed));
   const ai = new HuntTargetAI({ rng: createRng(seed * 7919 + 1) });
   return { board, ai, log: playOut(ai, board) };
+}
+
+/** Pack the whole fleet into the top-left 6x6 corner so ships crowd and touch. */
+export function crowdedBoard(seed, size = 6) {
+  const rng = createRng(seed);
+  const board = new Board();
+  for (const spec of FLEET) {
+    for (;;) {
+      const orientation = rng() < 0.5 ? 'horizontal' : 'vertical';
+      const row = randomInt(rng, size);
+      const col = randomInt(rng, size);
+      const end = (orientation === 'horizontal' ? col : row) + spec.length;
+      if (end <= size && board.canPlace(spec.length, row, col, orientation)) {
+        board.place(spec, row, col, orientation);
+        break;
+      }
+    }
+  }
+  return board;
 }
