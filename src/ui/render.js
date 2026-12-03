@@ -56,8 +56,10 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
       const el = cells[r][c];
       if (el.className !== className) el.className = className;
 
-      const canAct = interactive(r, c);
-      if (el.disabled === canAct) el.disabled = !canAct;
+      // aria-disabled instead of disabled: a disabled button drops keyboard
+      // focus, which would reset the player's position after every turn.
+      const inactive = String(!interactive(r, c));
+      if (el.getAttribute('aria-disabled') !== inactive) el.setAttribute('aria-disabled', inactive);
       const state = sunk ? 'sunk' : shot ?? (showShip ? `${ship.name}` : 'water');
       const ariaLabel = `${coordName(r, c)}, ${state}`;
       if (el.getAttribute('aria-label') !== ariaLabel) el.setAttribute('aria-label', ariaLabel);

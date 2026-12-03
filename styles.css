@@ -203,10 +203,9 @@ kbd {
   cursor: default;
   transition: background 0.15s, box-shadow 0.15s;
 }
-.cell:disabled { cursor: default; }
 
-#enemy-board .cell:not(:disabled) { cursor: crosshair; }
-#enemy-board .cell:not(:disabled):hover {
+#enemy-board .cell:not([aria-disabled="true"]) { cursor: crosshair; }
+#enemy-board .cell:not([aria-disabled="true"]):hover {
   background: var(--water-hover);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
