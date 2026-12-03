@@ -3,6 +3,8 @@ import { FLEET, HORIZONTAL, VERTICAL } from '../game/ships.js';
 import { buildBoard, renderBoard, renderFleet, previewCells, coordName } from './render.js';
 
 const COMPUTER_DELAY_MS = 550;
+const RESULT_DELAY_MS = 1700;
+const SPARK_COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#e6eef8'];
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -16,6 +18,7 @@ const el = {
   restart: $('restart'),
   playerBoard: $('player-board'),
   enemyBoard: $('enemy-board'),
+  playerPanel: $('player-panel'),
   enemyPanel: $('enemy-panel'),
   enemyOverlay: $('enemy-overlay'),
   playerFleet: $('player-fleet'),
@@ -38,6 +41,7 @@ function newGame() {
   clearTimeout(computerTimer);
   computerTimer = null;
   if (el.dialog.open) el.dialog.close();
+  clearEffects();
   game = new Game();
   orientation = HORIZONTAL;
   hover = null;
@@ -182,6 +186,7 @@ el.enemyBoard.addEventListener('click', (event) => {
   if (result.outcome !== 'miss') stats.hits += 1;
   setStatus(`You fire at ${coordName(result.row, result.col)}: ${describe(result)}`, result.outcome);
   render();
+  if (result.outcome === 'sunk') announceSink(el.enemyPanel, `Enemy ${result.ship.name} sunk`);
   if (game.phase === OVER) return finish();
   const current = game;
   computerTimer = setTimeout(() => computerTurn(current), COMPUTER_DELAY_MS);
@@ -198,6 +203,7 @@ function computerTurn(forGame) {
     tone,
   );
   render();
+  if (result.outcome === 'sunk') announceSink(el.playerPanel, `Your ${result.ship.name} was sunk`);
   if (game.phase === OVER) finish();
 }
 
@@ -210,12 +216,62 @@ function finish() {
     ? `You sank the enemy fleet in ${stats.shots} shots (${accuracy}% accuracy).`
     : `The enemy sank your fleet in ${game.ai.shotsFired} shots. Its remaining ships are now revealed.`;
   el.dialog.dataset.result = won ? 'win' : 'loss';
+  celebrate(won);
   const finished = game;
   setTimeout(() => {
     if (finished !== game || el.dialog.open) return;
     el.dialog.returnValue = '';
     el.dialog.showModal();
-  }, 700);
+  }, RESULT_DELAY_MS);
+}
+
+// --- Effects (decorative; the status line announces everything) ------------
+
+function announceSink(panel, text) {
+  const toast = document.createElement('div');
+  toast.className = 'sink-toast';
+  toast.setAttribute('aria-hidden', 'true');
+  toast.textContent = text;
+  panel.append(toast);
+  setTimeout(() => toast.remove(), 1800);
+}
+
+function celebrate(won) {
+  const board = (won ? el.enemyBoard : el.playerBoard).getBoundingClientRect();
+  const fx = document.createElement('div');
+  fx.className = `fx ${won ? 'fx-win' : 'fx-loss'}`;
+  fx.setAttribute('aria-hidden', 'true');
+  fx.style.setProperty('--x', `${board.left + board.width / 2}px`);
+  fx.style.setProperty('--y', `${board.top + board.height / 2}px`);
+  for (let i = 0; i < 3; i++) fx.append(fxPart('fx-ring'));
+  if (won) {
+    for (let i = 0; i < 40; i++) {
+      const spark = fxPart('fx-spark');
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 120 + Math.random() * 220;
+      spark.style.setProperty('--dx', `${Math.cos(angle) * distance}px`);
+      spark.style.setProperty('--dy', `${Math.sin(angle) * distance}px`);
+      spark.style.setProperty('--c', SPARK_COLORS[i % SPARK_COLORS.length]);
+      spark.style.animationDelay = `${Math.random() * 0.25}s`;
+      fx.append(spark);
+    }
+  } else {
+    fx.append(fxPart('fx-vignette'));
+  }
+  document.body.append(fx);
+  document.body.dataset.result = won ? 'win' : 'loss';
+  setTimeout(() => fx.remove(), 2500);
+}
+
+function fxPart(className) {
+  const part = document.createElement('span');
+  part.className = className;
+  return part;
+}
+
+function clearEffects() {
+  for (const node of document.querySelectorAll('.fx, .sink-toast')) node.remove();
+  delete document.body.dataset.result;
 }
 
 el.restart.addEventListener('click', newGame);

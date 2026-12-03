@@ -55,6 +55,10 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
       const className = classes.join(' ');
       const el = cells[r][c];
       if (el.className !== className) el.className = className;
+      if (sunk && el.style) {
+        const seg = String(ship.cells.findIndex(([sr, sc]) => sr === r && sc === c));
+        if (el.style.getPropertyValue('--seg') !== seg) el.style.setProperty('--seg', seg);
+      }
 
       // aria-disabled instead of disabled: a disabled button drops keyboard
       // focus, which would reset the player's position after every turn.
