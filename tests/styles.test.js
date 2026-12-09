@@ -12,3 +12,25 @@ test('the result dialog backdrop does not use backdrop-filter', () => {
     assert.doesNotMatch(body, /backdrop-filter/, `${selector.trim()} must not use backdrop-filter`);
   }
 });
+
+const rule = (selector) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(`(^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
+  return match ? match[2] : '';
+};
+
+test('decorative CRT and radar layers never block clicks on the boards', () => {
+  assert.match(rule('body::before, body::after'), /pointer-events:\s*none/);
+  assert.match(rule('.scope::after'), /pointer-events:\s*none/);
+  assert.match(rule('.drag-ghost'), /pointer-events:\s*none/);
+});
+
+test('reduced motion turns off every animation, including the radar sweep', () => {
+  const block = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  assert.match(block, /animation:\s*none\s*!important/);
+});
+
+test('placement cells opt out of touch scrolling so ships can be dragged on phones', () => {
+  assert.match(rule('.board.placing .cell'), /touch-action:\s*none/);
+  assert.match(rule('.dock-ship'), /touch-action:\s*none/);
+});
