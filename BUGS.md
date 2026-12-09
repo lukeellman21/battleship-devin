@@ -73,3 +73,12 @@ Real bugs found while building this game, logged when they were found. Each entr
 - **Fix:** while dragging, the page scrolls when the pointer is within 48 px of the top or bottom of the window.
 - **Commit:** [1192f5c](https://github.com/lukeellman21/battleship-devin/commit/1192f5c)
 - **Regression test:** none automated (pointer wiring in `src/ui/app.js`); verified by re-running the scripted touch drag, which now scrolls and drops the Destroyer on row 10.
+
+## 9. The radar sweep let phones scroll sideways (iOS zoomed the page out)
+
+- **Found:** scripted tap-through of a full game in Playwright WebKit with iPhone 13 emulation, while testing the sonar scan. A tap on an enemy cell landed on a neighbouring cell; at that moment the page was 482 px wide in a 390 px screen and zoomed out to 0.90. Chrome with phone emulation showed the same overflow (page 399–407 px wide) whenever the sweep was turning.
+- **Symptom:** during a battle the page could be panned sideways on a phone, and iOS Safari shrank it to fit, so taps no longer hit the intended cell.
+- **Root cause:** the radar sweep is a square `.scope::after` layer rotated by a CSS animation. Its corners stick out past the board while it turns, and nothing clipped it, so the page grew wider than the screen. Turning the animation off brought the width back to 390 px.
+- **Fix:** `.board-wrap` now has `overflow: hidden` (with 3 px padding so focus rings stay visible), which clips the sweep and the shot pings to the board.
+- **Commit:** [4b13e3e](https://github.com/lukeellman21/battleship-devin/commit/4b13e3e)
+- **Regression test:** `tests/styles.test.js`: "the rotating sweep and shot pings are clipped to the board, so phones never scroll sideways". The full WebKit iPhone and Chrome Android runs now stay at the screen width with zoom 1.0.
