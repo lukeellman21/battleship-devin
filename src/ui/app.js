@@ -274,7 +274,9 @@ function setHover(pos) {
   render();
 }
 
-el.playerBoard.addEventListener('mouseover', (event) => {
+// Mouse only: on touch a hover would leave a stale preview where the finger lifted.
+el.playerBoard.addEventListener('pointerover', (event) => {
+  if (event.pointerType !== 'mouse') return;
   const pos = cellFrom(event);
   if (pos) setHover(pos);
 });
@@ -600,5 +602,10 @@ el.restart.addEventListener('click', newGame);
 el.dialog.addEventListener('close', () => {
   if (el.dialog.returnValue === 'again') newGame();
 });
+
+// iOS Safari only starts audio inside a user gesture, so unlock on the first one.
+for (const type of ['pointerdown', 'keydown']) {
+  document.addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
+}
 
 resume();

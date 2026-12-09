@@ -15,8 +15,30 @@ function audio() {
     if (!AudioCtx) return null;
     ctx = new AudioCtx();
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  // iOS also reports 'interrupted' after a call or backgrounding.
+  if (ctx.state !== 'running') ctx.resume?.()?.catch?.(() => {});
   return ctx;
+}
+
+let unlocked = false;
+
+/**
+ * Call from a user gesture (tap, click, key). iOS Safari only lets audio
+ * start inside one, so play a silent sample to unlock the context early.
+ */
+export function unlock() {
+  if (unlocked) return;
+  try {
+    const a = audio();
+    if (!a) return;
+    const src = a.createBufferSource();
+    src.buffer = a.createBuffer(1, 1, 22050);
+    src.connect(a.destination);
+    src.start(0);
+    unlocked = true;
+  } catch {
+    // no audio: stay silent
+  }
 }
 
 function envelope(a, t, peak, dur) {

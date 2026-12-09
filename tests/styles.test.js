@@ -40,3 +40,12 @@ test('the rotating sweep and shot pings are clipped to the board, so phones neve
   // narrow screens (iOS zoomed out to fit, Android could pan sideways).
   assert.match(rule('.board-wrap'), /overflow:\s*hidden/);
 });
+
+test('hover effects only apply to devices that can hover, so taps leave no sticky highlight', () => {
+  for (const selector of ['.btn:hover', '.dock-ship:hover', '#enemy-board .cell:not([aria-disabled="true"]):hover']) {
+    const at = css.indexOf(selector);
+    assert.ok(at > 0, `${selector} exists`);
+    const before = css.slice(0, at);
+    assert.ok(before.lastIndexOf('@media (hover: hover)') > before.lastIndexOf('}\n}'), `${selector} is inside @media (hover: hover)`);
+  }
+});
