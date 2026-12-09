@@ -1,5 +1,6 @@
 import { BOARD_SIZE, HORIZONTAL } from '../game/ships.js';
 import { winRate } from '../game/stats.js';
+import { MEDALS } from '../game/medals.js';
 
 export const COLUMNS = 'ABCDEFGHIJ';
 
@@ -44,7 +45,7 @@ function label(text) {
  * changed, so CSS animations play once per new shot.
  */
 export function renderBoard(cells, board, {
-  revealShips, preview = null, interactive = () => false, scans = [], scanPreview = null,
+  revealShips, preview = null, interactive = () => false, scans = [], scanPreview = null, heat = null,
 }) {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
@@ -57,11 +58,17 @@ export function renderBoard(cells, board, {
       if (preview?.keys.has(`${r},${c}`)) classes.push(preview.valid ? 'preview' : 'preview-invalid');
       if (scans.some((s) => Math.abs(s.row - r) <= 1 && Math.abs(s.col - c) <= 1)) classes.push('scanned');
       if (scanPreview?.has(`${r},${c}`)) classes.push('scan-preview');
+      if (heat) classes.push('heat');
       const className = classes.join(' ');
       const el = cells[r][c];
       const scan = scans.find((s) => s.row === r && s.col === c);
       renderScanBadge(el, scan);
       if (el.className !== className) el.className = className;
+      const heatValue = heat ? heat[r][c].toFixed(2) : '';
+      if (el.style && el.style.getPropertyValue('--heat') !== heatValue) {
+        if (heat) el.style.setProperty('--heat', heatValue);
+        else el.style.removeProperty('--heat');
+      }
       if (sunk && el.style) {
         const seg = String(ship.cells.findIndex(([sr, sc]) => sr === r && sc === c));
         if (el.style.getPropertyValue('--seg') !== seg) el.style.setProperty('--seg', seg);
@@ -77,7 +84,8 @@ export function renderBoard(cells, board, {
       if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
       const state = sunk ? 'sunk' : shot ?? (showShip ? `${ship.name}` : 'water');
       const sonar = scan ? `, sonar: ${contacts(scan.count)} nearby` : '';
-      const ariaLabel = `${coordName(r, c)}, ${state}${sonar}`;
+      const intel = heat ? `, enemy intel ${Math.round(heat[r][c] * 100)}%` : '';
+      const ariaLabel = `${coordName(r, c)}, ${state}${sonar}${intel}`;
       if (el.getAttribute('aria-label') !== ariaLabel) el.setAttribute('aria-label', ariaLabel);
     }
   }
@@ -237,5 +245,37 @@ export function renderStats(dl, stats) {
     dd.textContent = String(value);
     div.append(dt, dd);
     return div;
+  }));
+}
+
+/** Every medal with whether it has been earned, earned ones first. */
+export function medalItems(earned) {
+  const items = MEDALS.map(({ id, name, description }) => ({ id, name, description, earned: earned[id] === true }));
+  return [...items.filter((m) => m.earned), ...items.filter((m) => !m.earned)];
+}
+
+export function renderMedals(list, countEl, earned) {
+  const items = medalItems(earned);
+  const key = items.map((m) => `${m.id}:${m.earned}`).join();
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  countEl.textContent = `${items.filter((m) => m.earned).length}/${items.length}`;
+  list.replaceChildren(...items.map((m) => {
+    const li = document.createElement('li');
+    li.className = `medal${m.earned ? ' earned' : ''}`;
+    li.dataset.medal = m.id;
+    const icon = document.createElement('span');
+    icon.className = 'medal-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    const name = document.createElement('strong');
+    name.className = 'medal-name';
+    name.textContent = m.name;
+    const desc = document.createElement('span');
+    desc.className = 'medal-desc';
+    desc.textContent = m.earned ? m.description : `Locked: ${m.description}`;
+    text.append(name, desc);
+    li.append(icon, text);
+    return li;
   }));
 }
