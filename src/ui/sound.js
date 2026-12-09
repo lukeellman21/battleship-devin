@@ -35,7 +35,9 @@ export function unlock() {
     src.buffer = a.createBuffer(1, 1, 22050);
     src.connect(a.destination);
     src.start(0);
-    unlocked = true;
+    // Stay armed until the context really runs: a gesture that doesn't count
+    // as user activation (e.g. a touch pointerdown on iOS) leaves it suspended.
+    unlocked = a.state === 'running';
   } catch {
     // no audio: stay silent
   }

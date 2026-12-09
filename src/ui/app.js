@@ -801,7 +801,8 @@ el.replaySpeed.addEventListener('change', () => {
 });
 
 // iOS Safari only starts audio inside a user gesture, so unlock on the first one.
-for (const type of ['pointerdown', 'keydown']) {
+// A touch pointerdown doesn't count as a gesture there; touchend and click do.
+for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) {
   document.addEventListener(type, () => sound.unlock(), { capture: true, passive: true });
 }
 
