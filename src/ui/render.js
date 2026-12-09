@@ -1,4 +1,5 @@
 import { BOARD_SIZE, HORIZONTAL } from '../game/ships.js';
+import { winRate } from '../game/stats.js';
 
 export const COLUMNS = 'ABCDEFGHIJ';
 
@@ -110,4 +111,103 @@ export function previewCells(length, row, col, orientation) {
     keys.add(orientation === HORIZONTAL ? `${row},${col + i}` : `${row + i},${col}`);
   }
   return keys;
+}
+
+/** Top-left cell for a ship held by its `offset`-th segment over `pos`. */
+export function anchorFor(pos, offset, orientation) {
+  return orientation === HORIZONTAL
+    ? { row: pos.row, col: pos.col - offset }
+    : { row: pos.row - offset, col: pos.col };
+}
+
+/** Ships waiting to be placed (placed ones stay listed, dimmed). Built once, then updated. */
+export function renderDock(listEl, fleet, board, activeId) {
+  if (listEl.children.length !== fleet.length) {
+    listEl.replaceChildren(...fleet.map((spec) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dock-ship';
+      btn.dataset.id = spec.id;
+      const name = document.createElement('span');
+      name.textContent = spec.name;
+      const hull = document.createElement('span');
+      hull.className = 'dock-hull';
+      hull.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < spec.length; i++) hull.append(document.createElement('i'));
+      btn.append(hull, name);
+      li.append(btn);
+      return li;
+    }));
+  }
+  fleet.forEach((spec, i) => {
+    const btn = listEl.children[i].firstChild;
+    const placed = board.ships.some((s) => s.id === spec.id);
+    const className = `dock-ship${placed ? ' placed' : ''}${spec.id === activeId ? ' active' : ''}`;
+    if (btn.className !== className) btn.className = className;
+    btn.setAttribute('aria-disabled', String(placed));
+    btn.setAttribute('aria-pressed', String(spec.id === activeId));
+    btn.setAttribute('aria-label', `${spec.name}, ${spec.length} cells${placed ? ', placed' : ''}`);
+  });
+}
+
+export function describeOutcome({ outcome, ship }) {
+  if (outcome === 'sunk') return `SUNK ${ship.name.toUpperCase()}`;
+  return outcome === 'hit' ? 'HIT' : 'MISS';
+}
+
+export function formatLogEntry(entry) {
+  return {
+    turn: String(entry.volley).padStart(2, '0'),
+    who: entry.shooter === 'player' ? 'YOU' : 'ENEMY',
+    coord: coordName(entry.row, entry.col),
+    result: describeOutcome(entry),
+  };
+}
+
+/** Newest shot first. Only adds entries that aren't shown yet. */
+export function renderLog(listEl, log) {
+  if (listEl.children.length > log.length) listEl.replaceChildren();
+  for (let i = listEl.children.length; i < log.length; i++) {
+    const entry = log[i];
+    const f = formatLogEntry(entry);
+    const li = document.createElement('li');
+    li.className = `log-${entry.shooter} log-${entry.outcome}`;
+    for (const [cls, text] of [['log-turn', f.turn], ['log-who', f.who], ['log-coord', f.coord], ['log-result', f.result]]) {
+      const span = document.createElement('span');
+      span.className = cls;
+      span.textContent = text;
+      li.append(span);
+    }
+    li.setAttribute('aria-label', `Turn ${entry.volley}: ${f.who === 'YOU' ? 'you' : 'enemy'} fired at ${f.coord}, ${f.result.toLowerCase()}`);
+    listEl.prepend(li);
+  }
+}
+
+export function statRows(stats) {
+  return [
+    ['Wins', stats.wins],
+    ['Losses', stats.losses],
+    ['Win rate', stats.played ? `${winRate(stats)}%` : '—'],
+    ['Streak', stats.streak],
+    ['Best streak', stats.bestStreak],
+    ['Best accuracy', stats.bestAccuracy === null ? '—' : `${stats.bestAccuracy}%`],
+    ['Fewest shots', stats.fewestShots ?? '—'],
+  ];
+}
+
+export function renderStats(dl, stats) {
+  const rows = statRows(stats);
+  const key = JSON.stringify(rows);
+  if (dl.dataset.key === key) return;
+  dl.dataset.key = key;
+  dl.replaceChildren(...rows.map(([label, value]) => {
+    const div = document.createElement('div');
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = label;
+    dd.textContent = String(value);
+    div.append(dt, dd);
+    return div;
+  }));
 }
