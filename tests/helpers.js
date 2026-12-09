@@ -48,3 +48,37 @@ export function crowdedBoard(seed, size = 6) {
   }
   return board;
 }
+
+/**
+ * Play a started Game to the end. The player fires at `targets` ([row, col]
+ * pairs) in order; the computer takes its own turns.
+ */
+export function playGame(game, targets) {
+  let i = 0;
+  while (game.phase === 'battle') {
+    if (game.turn === 'player') {
+      const [r, c] = targets[i++];
+      if (!game.playerFire(r, c)) throw new Error(`Rejected shot ${r},${c}`);
+    } else {
+      game.computerFire();
+    }
+  }
+  return game;
+}
+
+/** Every enemy ship cell first (a perfect game), then the rest of the board. */
+export function winningTargets(game) {
+  const ships = game.enemyBoard.ships.flatMap((s) => s.cells);
+  const seen = new Set(ships.map(([r, c]) => `${r},${c}`));
+  const rest = [];
+  for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) if (!seen.has(`${r},${c}`)) rest.push([r, c]);
+  return [...ships, ...rest];
+}
+
+/** Every empty enemy cell first, so the computer usually wins. */
+export function losingTargets(game) {
+  const ships = new Set(game.enemyBoard.ships.flatMap((s) => s.cells).map(([r, c]) => `${r},${c}`));
+  const water = [];
+  for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) if (!ships.has(`${r},${c}`)) water.push([r, c]);
+  return [...water, ...game.enemyBoard.ships.flatMap((s) => s.cells)];
+}
