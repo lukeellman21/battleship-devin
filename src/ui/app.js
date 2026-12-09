@@ -466,9 +466,9 @@ el.rotate.addEventListener('click', rotate);
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.closest?.('select')) return;
+  if (event.key === 'Escape' && replay && !el.dialog.open) return exitReplay();
+  if (event.key === 'Escape' && scanMode) return toggleScan();
   if (event.key === 'r' || event.key === 'R') rotate();
-  if (event.key === 'Escape' && scanMode) toggleScan();
-  if (event.key === 'Escape' && replay && !el.dialog.open) exitReplay();
   if (event.key === 'Escape' && game.phase === PLACEMENT && (drag || selectedId)) {
     const d = drag;
     endDrag();
