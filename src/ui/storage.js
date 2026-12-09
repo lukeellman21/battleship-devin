@@ -89,7 +89,8 @@ export function createStore(storage) {
     },
     saveSettings: (settings) => write(KEYS.settings, settings),
 
-    loadMedals: () => normalizeMedals(read(KEYS.medals)),
+    /** Stored medals plus any in `fallback` (earned this session but maybe not saved). */
+    loadMedals: (fallback = {}) => ({ ...normalizeMedals(fallback), ...normalizeMedals(read(KEYS.medals)) }),
     saveMedals: (medals) => write(KEYS.medals, normalizeMedals(medals)),
 
     loadDaily: () => normalizeDaily(read(KEYS.daily)),

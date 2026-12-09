@@ -652,7 +652,7 @@ function finish() {
   // Re-read first: another tab may have finished a game since this one loaded.
   stats = recordGame(store.loadStats(stats), { won, shots, hits });
   store.saveStats(stats);
-  const award = awardMedals(store.loadMedals(), game, stats);
+  const award = awardMedals(store.loadMedals(medals), game, stats);
   medals = award.earned;
   store.saveMedals(medals);
   const daily = game.daily ? store.recordDaily(game.daily, { won, shots, hits }) : null;

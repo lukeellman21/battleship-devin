@@ -148,3 +148,11 @@ test('medals persist and corrupt medal data is ignored', () => {
   assert.deepEqual(store.loadMedals(), {});
   assert.deepEqual(createStore(brokenStorage).loadMedals(), {});
 });
+
+test('medals earned this session survive when storage is blocked or empty', () => {
+  const inMemory = { 'first-win': true };
+  assert.deepEqual(createStore(brokenStorage).loadMedals(inMemory), { 'first-win': true });
+  const storage = memoryStorage();
+  storage.setItem(KEYS.medals, JSON.stringify({ blitz: true }));
+  assert.deepEqual(createStore(storage).loadMedals(inMemory), { 'first-win': true, blitz: true });
+});
