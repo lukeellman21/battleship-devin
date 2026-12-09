@@ -99,6 +99,7 @@ let scanHover = null; // { row, col } previewing the scan area
 let savedReplay = store.loadReplay(); // the last finished battle
 let replay = null; // { model: Replay, timer, playing } while watching it
 let medals = store.loadMedals();
+let dailyResults = store.loadDaily(); // kept in memory too, in case storage can't save
 let intel = null; // { heat, camouflage } once a battle is over
 let intelOn = false;
 
@@ -139,7 +140,7 @@ function newDailyGame() {
   const key = dailyKey();
   game = Game.daily(key);
   save();
-  const done = store.loadDaily()[key];
+  const done = store.loadDaily(dailyResults)[key];
   setStatus(done
     ? `Daily challenge ${key}: you already finished today (${done.won ? 'victory' : 'defeat'} in ${done.shots} shots). This run won't change it.`
     : `Daily challenge ${key}: everyone faces the same enemy fleet today. Normal opponent, classic rules. Place your fleet.`);
@@ -655,7 +656,8 @@ function finish() {
   const award = awardMedals(store.loadMedals(medals), game, stats);
   medals = award.earned;
   store.saveMedals(medals);
-  const daily = game.daily ? store.recordDaily(game.daily, { won, shots, hits }) : null;
+  const daily = game.daily ? store.recordDaily(game.daily, { won, shots, hits }, dailyResults) : null;
+  if (daily) dailyResults = { ...dailyResults, [game.daily]: daily.result };
   const heat = intelHeat(game.log);
   intel = { heat, camouflage: camouflageScore(heat, game.playerBoard) };
   store.saveReplay(game);

@@ -156,3 +156,13 @@ test('medals earned this session survive when storage is blocked or empty', () =
   storage.setItem(KEYS.medals, JSON.stringify({ blitz: true }));
   assert.deepEqual(createStore(storage).loadMedals(inMemory), { 'first-win': true, blitz: true });
 });
+
+test('a daily result is still known this session when storage cannot save it', () => {
+  const store = createStore(brokenStorage);
+  const first = store.recordDaily('2026-12-09', { won: true, shots: 40, hits: 17 });
+  assert.equal(first.first, true);
+  const seen = { '2026-12-09': first.result };
+  assert.deepEqual(store.loadDaily(seen), seen);
+  assert.deepEqual(store.recordDaily('2026-12-09', { won: false, shots: 60, hits: 9 }, seen),
+    { result: { won: true, shots: 40, hits: 17 }, first: false });
+});

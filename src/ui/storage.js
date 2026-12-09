@@ -93,14 +93,15 @@ export function createStore(storage) {
     loadMedals: (fallback = {}) => ({ ...normalizeMedals(fallback), ...normalizeMedals(read(KEYS.medals)) }),
     saveMedals: (medals) => write(KEYS.medals, normalizeMedals(medals)),
 
-    loadDaily: () => normalizeDaily(read(KEYS.daily)),
+    /** Stored daily results plus any in `fallback` (recorded this session but maybe not saved). */
+    loadDaily: (fallback = {}) => normalizeDaily({ ...normalizeDaily(fallback), ...normalizeDaily(read(KEYS.daily)) }),
     /**
      * Keep the first finished attempt for each day. Returns that day's
      * recorded result and whether this attempt is the one that counted.
      */
-    recordDaily(key, result) {
+    recordDaily(key, result, fallback = {}) {
       if (!isDailyKey(key)) return null;
-      const all = normalizeDaily(read(KEYS.daily));
+      const all = normalizeDaily({ ...normalizeDaily(fallback), ...normalizeDaily(read(KEYS.daily)) });
       if (all[key]) return { result: all[key], first: false };
       const next = normalizeDaily({ ...all, [key]: result });
       if (!next[key]) return null;
