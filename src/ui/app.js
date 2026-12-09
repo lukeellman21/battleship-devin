@@ -13,6 +13,8 @@ const COMPUTER_DELAY_MS = 600;
 const SALVO_GAP_MS = 420;
 const RESULT_DELAY_MS = 1700;
 const DRAG_THRESHOLD_PX = 5;
+const DRAG_SCROLL_EDGE_PX = 48;
+const DRAG_SCROLL_STEP_PX = 14;
 const SPARK_COLORS = ['#41f08a', '#a7ffc9', '#ffd166', '#e8fff1'];
 
 const $ = (id) => document.getElementById(id);
@@ -331,6 +333,9 @@ document.addEventListener('pointermove', (event) => {
     document.body.classList.add('dragging');
   }
   event.preventDefault();
+  // Touch drags can't scroll the page themselves, so scroll when the pointer nears an edge.
+  if (event.clientY > innerHeight - DRAG_SCROLL_EDGE_PX) scrollBy(0, DRAG_SCROLL_STEP_PX);
+  else if (event.clientY < DRAG_SCROLL_EDGE_PX) scrollBy(0, -DRAG_SCROLL_STEP_PX);
   moveGhost(event.clientX, event.clientY);
   hover = playerCellAt(event.clientX, event.clientY);
   render();
