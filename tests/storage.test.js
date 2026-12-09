@@ -102,3 +102,24 @@ test('loading stats picks up games recorded by another tab, and keeps in-memory 
   const kept = recordGame(EMPTY_STATS, { won: true, shots: 50, hits: 17 });
   assert.deepEqual(offline.loadStats(kept), kept);
 });
+
+test('the last finished battle is kept for replay; broken replays are dropped', async () => {
+  const { Replay } = await import('../src/game/replay.js');
+  const storage = memoryStorage();
+  const store = createStore(storage);
+  assert.equal(store.loadReplay(), null);
+
+  const game = new Game({ seed: 5 });
+  game.randomizePlayerFleet();
+  game.startBattle();
+  game.playerFire(0, 0);
+  assert.equal(store.saveReplay(game), true);
+  const replay = store.loadReplay();
+  assert.ok(replay instanceof Replay);
+  assert.equal(replay.length, game.history.length - game.history.indexOf(game.history.find(([t]) => t === 'start')) - 1);
+
+  storage.setItem(KEYS.replay, JSON.stringify({ version: 1, seed: 5, history: [['start']] }));
+  assert.equal(store.loadReplay(), null);
+  assert.equal(storage.getItem(KEYS.replay), null);
+  assert.equal(createStore(brokenStorage).loadReplay(), null);
+});

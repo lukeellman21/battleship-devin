@@ -1,4 +1,5 @@
-import { Game, PLACEMENT, BATTLE, OVER, PLAYER, COMPUTER, SALVO } from '../game/game.js';
+import { Game, PLACEMENT, BATTLE, OVER, PLAYER, COMPUTER, SALVO, scanArea } from '../game/game.js';
+import { Replay } from '../game/replay.js';
 import { Board } from '../game/board.js';
 import { FLEET, HORIZONTAL, VERTICAL } from '../game/ships.js';
 import { recordGame } from '../game/stats.js';
@@ -15,6 +16,7 @@ const RESULT_DELAY_MS = 1700;
 const DRAG_THRESHOLD_PX = 5;
 const DRAG_SCROLL_EDGE_PX = 48;
 const DRAG_SCROLL_STEP_PX = 14;
+const REPLAY_STEP_MS = 900;
 const SPARK_COLORS = ['#41f08a', '#a7ffc9', '#ffd166', '#e8fff1'];
 
 const $ = (id) => document.getElementById(id);
@@ -47,6 +49,16 @@ const el = {
   dialog: $('result-dialog'),
   resultTitle: $('result-title'),
   resultDetail: $('result-detail'),
+  scan: $('scan'),
+  replayOpen: $('replay-open'),
+  replayBar: $('replay-bar'),
+  replayBack: $('replay-back'),
+  replayPlay: $('replay-play'),
+  replayForward: $('replay-forward'),
+  replaySeek: $('replay-seek'),
+  replayPos: $('replay-pos'),
+  replaySpeed: $('replay-speed'),
+  replayExit: $('replay-exit'),
 };
 
 let storage = null;
@@ -70,6 +82,10 @@ let drag = null; // pointer drag of a ship during placement
 let ghost = null;
 let suppressClick = false;
 let computerTimer = null;
+let scanMode = false; // sonar armed: the next enemy-board tap scans instead of firing
+let scanHover = null; // { row, col } previewing the scan area
+let savedReplay = store.loadReplay(); // the last finished battle
+let replay = null; // { model: Replay, timer, playing } while watching it
 
 sound.setMuted(settings.muted);
 
@@ -88,6 +104,9 @@ function resetTransientState() {
   orientation = HORIZONTAL;
   hover = null;
   selectedId = null;
+  scanMode = false;
+  scanHover = null;
+  stopReplay();
 }
 
 function newGame() {
@@ -135,14 +154,17 @@ const isPlaced = (id) => game.playerBoard.ships.some((s) => s.id === id);
 
 /** The ship the next placement applies to: dragged, selected, or the next in line. */
 function activeShip() {
-  if (game.phase !== PLACEMENT) return null;
+  if (replay || game.phase !== PLACEMENT) return null;
   if (drag?.active) return drag.spec;
   if (selectedId && !isPlaced(selectedId)) return FLEET.find((s) => s.id === selectedId);
   return game.nextShipToPlace;
 }
 
 function render() {
-  const placing = game.phase === PLACEMENT;
+  // While a replay runs, the boards show the replayed game; `game` is untouched.
+  const g = replay ? replay.model.game : game;
+  const placing = !replay && g.phase === PLACEMENT;
+  const scanning = !replay && scanMode && g.phase === BATTLE && g.turn === PLAYER;
   const ship = activeShip();
 
   let preview = null;
@@ -150,49 +172,71 @@ function render() {
     const at = anchorFor(hover, drag?.active ? drag.offset : 0, orientation);
     preview = {
       keys: previewCells(ship.length, at.row, at.col, orientation),
-      valid: game.canPlaceNext(at.row, at.col, orientation, ship.id),
+      valid: g.canPlaceNext(at.row, at.col, orientation, ship.id),
     };
   }
 
-  renderBoard(playerCells, game.playerBoard, {
+  renderBoard(playerCells, g.playerBoard, {
     revealShips: true,
     preview,
     interactive: () => placing,
   });
-  renderBoard(enemyCells, game.enemyBoard, {
-    revealShips: game.phase === OVER,
-    interactive: (r, c) => game.canPlayerFire(r, c),
+  renderBoard(enemyCells, g.enemyBoard, {
+    revealShips: !!replay || g.phase === OVER,
+    scans: g.scans,
+    scanPreview: scanning && scanHover
+      ? new Set(scanArea(scanHover.row, scanHover.col).map(([r, c]) => `${r},${c}`))
+      : null,
+    interactive: (r, c) => !replay && (scanning ? g.canPlayerScan(r, c) : g.canPlayerFire(r, c)),
   });
-  renderFleet(el.playerFleet, FLEET, game.playerBoard, { showDamage: true });
-  renderFleet(el.enemyFleet, FLEET, game.enemyBoard, { showDamage: false });
-  renderLog(el.log, game.log);
+  renderFleet(el.playerFleet, FLEET, g.playerBoard, { showDamage: true });
+  renderFleet(el.enemyFleet, FLEET, g.enemyBoard, { showDamage: false });
+  renderLog(el.log, g.log);
   renderStats(el.stats, stats);
 
   el.placement.hidden = !placing;
   el.enemyOverlay.hidden = !placing;
   el.enemyPanel.classList.toggle('inactive', placing);
-  el.enemyPanel.classList.toggle('waiting', game.phase === BATTLE && game.turn === COMPUTER);
-  el.playerScope.classList.toggle('sweep', placing || (game.phase === BATTLE && game.turn === COMPUTER));
-  el.enemyScope.classList.toggle('sweep', game.phase === BATTLE && game.turn === PLAYER);
+  el.enemyPanel.classList.toggle('waiting', g.phase === BATTLE && g.turn === COMPUTER);
+  el.playerScope.classList.toggle('sweep', placing || (g.phase === BATTLE && g.turn === COMPUTER));
+  el.enemyScope.classList.toggle('sweep', g.phase === BATTLE && g.turn === PLAYER);
   el.playerBoard.classList.toggle('placing', placing);
-  el.log.parentElement.classList.toggle('empty', game.log.length === 0);
-  el.start.disabled = !!game.nextShipToPlace;
+  el.log.parentElement.classList.toggle('empty', g.log.length === 0);
+  el.start.disabled = !!g.nextShipToPlace;
   el.rotate.textContent = '';
   el.rotate.append(`Rotate: ${orientation === HORIZONTAL ? 'Horizontal' : 'Vertical'} `, kbd('R'));
   el.prompt.textContent = ship
     ? `Place your ${ship.name} (${ship.length} cells)`
     : 'Fleet ready. Start the battle when you are.';
-  if (placing) renderDock(el.dock, FLEET, game.playerBoard, ship?.id ?? null);
-  el.difficulty.value = game.difficulty;
-  el.rules.value = game.rules;
-  el.modeReadout.textContent = `${game.difficulty} · ${game.rules}`;
+  if (placing) renderDock(el.dock, FLEET, g.playerBoard, ship?.id ?? null);
+  el.difficulty.value = g.difficulty;
+  el.rules.value = g.rules;
+  el.modeReadout.textContent = `${g.difficulty} · ${g.rules}`;
 
-  const salvoTurn = game.rules === SALVO && game.phase === BATTLE;
+  const salvoTurn = g.rules === SALVO && g.phase === BATTLE;
   el.shotsLeft.hidden = !salvoTurn;
   if (salvoTurn) {
-    el.shotsLeft.textContent = game.turn === PLAYER
-      ? `Salvo ${game.shotsLeft}/${game.shotsPerTurn(PLAYER)}`
+    el.shotsLeft.textContent = g.turn === PLAYER
+      ? `Salvo ${g.shotsLeft}/${g.shotsPerTurn(PLAYER)}`
       : 'Enemy salvo';
+  }
+
+  el.enemyBoard.classList.toggle('scanning', scanning);
+  el.scan.hidden = !!replay || g.phase !== BATTLE;
+  el.scan.disabled = g.turn !== PLAYER || g.scansLeft === 0;
+  el.scan.setAttribute('aria-pressed', String(scanning));
+  el.scan.textContent = scanning ? 'Cancel scan' : `Sonar scan ×${g.scansLeft}`;
+
+  el.replayOpen.hidden = !savedReplay || !!replay || game.phase === BATTLE;
+  el.replayBar.hidden = !replay;
+  if (replay) {
+    const { position, length, done } = replay.model;
+    el.replaySeek.max = String(length);
+    el.replaySeek.value = String(position);
+    el.replayPos.textContent = `${position}/${length}`;
+    el.replayPlay.textContent = replay.playing ? 'Pause' : done ? 'Watch again' : 'Play';
+    el.replayBack.disabled = position === 0;
+    el.replayForward.disabled = done;
   }
 
   el.mute.setAttribute('aria-pressed', String(settings.muted));
@@ -251,7 +295,7 @@ function pickUp(ship) {
 el.playerBoard.addEventListener('click', (event) => {
   if (suppressClick) return;
   const pos = cellFrom(event);
-  if (!pos || game.phase !== PLACEMENT) return;
+  if (!pos || replay || game.phase !== PLACEMENT) return;
   const occupant = game.playerBoard.cellAt(pos.row, pos.col).ship;
   if (occupant) return pickUp(occupant);
   const spec = activeShip();
@@ -269,7 +313,7 @@ el.dock.addEventListener('click', (event) => {
 });
 
 function setHover(pos) {
-  if (game.phase !== PLACEMENT || drag?.active) return;
+  if (replay || game.phase !== PLACEMENT || drag?.active) return;
   hover = pos;
   render();
 }
@@ -291,7 +335,7 @@ el.playerBoard.addEventListener('mouseleave', () => setHover(null));
 el.playerBoard.addEventListener('pointerdown', (event) => {
   suppressClick = false;
   const pos = cellFrom(event);
-  if (!pos || game.phase !== PLACEMENT || event.button !== 0) return;
+  if (!pos || replay || game.phase !== PLACEMENT || event.button !== 0) return;
   const ship = game.playerBoard.cellAt(pos.row, pos.col).ship;
   if (!ship) return;
   const [first] = ship.cells;
@@ -423,6 +467,8 @@ document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (event.target.closest?.('select')) return;
   if (event.key === 'r' || event.key === 'R') rotate();
+  if (event.key === 'Escape' && scanMode) toggleScan();
+  if (event.key === 'Escape' && replay && !el.dialog.open) exitReplay();
   if (event.key === 'Escape' && game.phase === PLACEMENT && (drag || selectedId)) {
     const d = drag;
     endDrag();
@@ -482,7 +528,8 @@ el.start.addEventListener('click', () => {
 
 el.enemyBoard.addEventListener('click', (event) => {
   const pos = cellFrom(event);
-  if (!pos) return;
+  if (!pos || replay) return;
+  if (scanMode) return sonarScan(pos);
   const result = game.playerFire(pos.row, pos.col);
   if (!result) return;
   sound.shot(result.outcome, true);
@@ -493,6 +540,45 @@ el.enemyBoard.addEventListener('click', (event) => {
   if (game.phase === OVER) return finish();
   if (game.turn === COMPUTER) scheduleComputer();
 });
+
+// --- Sonar scan --------------------------------------------------------------
+
+const contacts = (n) => `${n} ship cell${n === 1 ? '' : 's'}`;
+
+function toggleScan() {
+  if (!scanMode && !(game.phase === BATTLE && game.turn === PLAYER && game.scansLeft > 0)) return;
+  scanMode = !scanMode;
+  scanHover = null;
+  setStatus(scanMode
+    ? 'Sonar armed: pick a cell to scan the 3×3 area around it. Costs one shot.'
+    : `Sonar scan cancelled.${salvoNote()}`);
+  render();
+}
+
+function sonarScan(pos) {
+  const scan = game.playerScan(pos.row, pos.col);
+  if (!scan) return;
+  scanMode = false;
+  scanHover = null;
+  sound.play('ping');
+  setStatus(`Sonar around ${coordName(scan.row, scan.col)}: ${contacts(scan.count)} detected.${salvoNote()}`);
+  save();
+  render();
+  if (game.turn === COMPUTER) scheduleComputer();
+}
+
+function setScanHover(pos) {
+  if (!scanMode) return;
+  scanHover = pos;
+  render();
+}
+
+el.scan.addEventListener('click', toggleScan);
+el.enemyBoard.addEventListener('pointerover', (event) => {
+  if (event.pointerType === 'mouse') setScanHover(cellFrom(event));
+});
+el.enemyBoard.addEventListener('focusin', (event) => setScanHover(cellFrom(event)));
+el.enemyBoard.addEventListener('mouseleave', () => setScanHover(null));
 
 function scheduleComputer(delay = COMPUTER_DELAY_MS) {
   const current = game;
@@ -524,6 +610,12 @@ function finish() {
   // Re-read first: another tab may have finished a game since this one loaded.
   stats = recordGame(store.loadStats(stats), { won, shots, hits });
   store.saveStats(stats);
+  store.saveReplay(game);
+  try {
+    savedReplay = new Replay(game.toJSON());
+  } catch {
+    savedReplay = null;
+  }
   render();
   sound.play(won ? 'win' : 'lose');
   setStatus(won ? 'Victory! The enemy fleet is destroyed.' : 'Defeat. Your fleet has been sunk.', won ? 'win' : 'loss');
@@ -601,6 +693,111 @@ el.mute.addEventListener('click', () => {
 el.restart.addEventListener('click', newGame);
 el.dialog.addEventListener('close', () => {
   if (el.dialog.returnValue === 'again') newGame();
+  if (el.dialog.returnValue === 'replay') startReplay();
+});
+
+// --- Battle replay ---------------------------------------------------------------
+
+function startReplay() {
+  if (!savedReplay || game.phase === BATTLE) return;
+  clearTimeout(computerTimer);
+  clearEffects();
+  endDrag();
+  scanMode = false;
+  hover = null;
+  savedReplay.seek(0);
+  replay = { model: savedReplay, timer: null, playing: false };
+  setStatus('Battle replay: both fleets are shown. Play it, or step shot by shot.');
+  playReplay();
+  el.replayPlay.focus();
+}
+
+function playReplay() {
+  if (replay.model.done) replay.model.seek(0);
+  replay.playing = true;
+  render();
+  scheduleReplay();
+}
+
+function pauseReplay() {
+  replay.playing = false;
+  clearTimeout(replay.timer);
+  render();
+}
+
+function scheduleReplay() {
+  clearTimeout(replay.timer);
+  replay.timer = setTimeout(() => {
+    if (!replay?.playing) return;
+    stepReplay();
+    if (replay.model.done) pauseReplay();
+    else scheduleReplay();
+  }, REPLAY_STEP_MS / Number(el.replaySpeed.value || 1));
+}
+
+function stepReplay() {
+  const entry = replay.model.step();
+  if (!entry) return;
+  if (entry.outcome === 'scan') sound.play('ping');
+  else sound.shot(entry.outcome, entry.shooter === PLAYER);
+  replayStatus(entry);
+  render();
+  if (entry.outcome === 'sunk') {
+    const mine = entry.shooter === COMPUTER;
+    announceSink(mine ? el.playerPanel : el.enemyPanel, mine ? `Your ${entry.ship.name} was sunk` : `Enemy ${entry.ship.name} sunk`);
+  }
+}
+
+function seekReplay(position) {
+  pauseReplay();
+  clearEffects();
+  replay.model.seek(position);
+  replayStatus(replay.model.game.log.at(-1));
+  render();
+}
+
+function replayStatus(entry) {
+  const { game: g, done } = replay.model;
+  if (done) {
+    const turns = g.log.at(-1)?.volley ?? 0;
+    setStatus(`Replay finished: ${g.winner === PLAYER ? 'you won' : 'the enemy won'} on turn ${turns}.`, g.winner === PLAYER ? 'win' : 'loss');
+  } else if (!entry) {
+    setStatus('Replay: the battle begins.');
+  } else if (entry.outcome === 'scan') {
+    setStatus(`Turn ${entry.volley}: you scan around ${coordName(entry.row, entry.col)}: ${contacts(entry.count)} detected.`);
+  } else {
+    const you = entry.shooter === PLAYER;
+    setStatus(`Turn ${entry.volley}: ${you ? 'you fire' : 'enemy fires'} at ${coordName(entry.row, entry.col)}: ${describe(entry)}`,
+      you ? entry.outcome : entry.outcome === 'miss' ? '' : 'enemy-hit');
+  }
+}
+
+function stopReplay() {
+  if (!replay) return;
+  clearTimeout(replay.timer);
+  replay = null;
+  clearEffects();
+}
+
+function exitReplay() {
+  stopReplay();
+  setStatus(game.phase === OVER
+    ? 'Replay closed. Press New game for another battle.'
+    : 'Replay closed. Place your fleet.');
+  render();
+}
+
+el.replayOpen.addEventListener('click', startReplay);
+el.replayExit.addEventListener('click', exitReplay);
+el.replayPlay.addEventListener('click', () => (replay.playing ? pauseReplay() : playReplay()));
+el.replayBack.addEventListener('click', () => seekReplay(replay.model.position - 1));
+el.replayForward.addEventListener('click', () => {
+  pauseReplay();
+  stepReplay();
+});
+el.replaySeek.addEventListener('input', () => seekReplay(Number(el.replaySeek.value)));
+el.replaySpeed.addEventListener('change', () => {
+  if (replay?.playing) scheduleReplay();
 });
 
 // iOS Safari only starts audio inside a user gesture, so unlock on the first one.

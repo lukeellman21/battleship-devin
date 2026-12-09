@@ -21,6 +21,7 @@
     </div>
     <div class="top-actions">
       <span id="mode-readout" class="readout" aria-label="Current game mode"></span>
+      <button id="replay-open" class="btn btn-ghost" type="button" hidden>Replay</button>
       <button id="mute" class="btn btn-ghost" type="button" aria-pressed="false">Sound on</button>
       <button id="restart" class="btn btn-ghost" type="button">New game</button>
     </div>
@@ -58,6 +59,23 @@
     </div>
   </section>
 
+  <section id="replay-bar" class="replay-bar" aria-label="Battle replay" hidden>
+    <span class="replay-title">Replay</span>
+    <button id="replay-back" class="btn" type="button" aria-label="Previous shot">&lsaquo; Back</button>
+    <button id="replay-play" class="btn btn-primary" type="button">Play</button>
+    <button id="replay-forward" class="btn" type="button" aria-label="Next shot">Next &rsaquo;</button>
+    <input id="replay-seek" type="range" min="0" max="0" value="0" aria-label="Replay position">
+    <span id="replay-pos" class="readout"></span>
+    <label>Speed
+      <select id="replay-speed">
+        <option value="1">1&times;</option>
+        <option value="2" selected>2&times;</option>
+        <option value="4">4&times;</option>
+      </select>
+    </label>
+    <button id="replay-exit" class="btn btn-ghost" type="button">Exit replay</button>
+  </section>
+
   <main class="boards">
     <section class="panel" id="player-panel" aria-labelledby="player-title">
       <div class="panel-head">
@@ -73,6 +91,7 @@
       <div class="panel-head">
         <h2 id="enemy-title">Enemy waters</h2>
         <span id="shots-left" class="readout readout-salvo" hidden></span>
+        <button id="scan" class="btn btn-scan" type="button" aria-pressed="false" hidden>Sonar scan</button>
         <ul class="fleet" id="enemy-fleet" aria-label="Enemy ships"></ul>
       </div>
       <div class="board-wrap scope" id="enemy-scope">
@@ -105,6 +124,7 @@
     <h2 id="result-title"></h2>
     <p id="result-detail"></p>
     <form method="dialog">
+      <button id="watch-replay" class="btn" value="replay">Watch replay</button>
       <button id="play-again" class="btn btn-primary" value="again">Play again</button>
     </form>
   </dialog>

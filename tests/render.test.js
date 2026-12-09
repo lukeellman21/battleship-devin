@@ -113,3 +113,16 @@ test('stat rows show dashes until there is something to show', async () => {
   assert.equal(Object.fromEntries(statRows(s))['Win rate'], '100%');
   assert.equal(Object.fromEntries(statRows(s))['Best accuracy'], '34%');
 });
+
+test('sonar scans appear in the log and on the centre cell label', async () => {
+  const { formatLogEntry, renderBoard } = await import('../src/ui/render.js');
+  assert.equal(formatLogEntry({ volley: 4, shooter: 'player', row: 4, col: 4, outcome: 'scan', count: 2 }).result, 'SCAN 2 CONTACTS');
+  assert.equal(formatLogEntry({ volley: 4, shooter: 'player', row: 4, col: 4, outcome: 'scan', count: 1 }).result, 'SCAN 1 CONTACT');
+
+  const game = new Game({ rng: createRng(9) });
+  const cells = fakeCells();
+  renderBoard(cells, game.enemyBoard, { revealShips: false, scans: [{ row: 0, col: 0, count: 0 }] });
+  assert.match(cells[0][0].getAttribute('aria-label'), /^A1, water, sonar: 0 ship cells nearby$/);
+  assert.match(cells[1][1].className, /\bscanned\b/);
+  assert.doesNotMatch(cells[2][2].className, /\bscanned\b/);
+});

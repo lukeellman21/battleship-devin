@@ -43,7 +43,9 @@ function label(text) {
  * Update cell classes from board state. Only touches cells whose state
  * changed, so CSS animations play once per new shot.
  */
-export function renderBoard(cells, board, { revealShips, preview = null, interactive = () => false }) {
+export function renderBoard(cells, board, {
+  revealShips, preview = null, interactive = () => false, scans = [], scanPreview = null,
+}) {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const { ship, shot, sunk } = board.cellAt(r, c);
@@ -53,8 +55,12 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
       if (shot) classes.push(shot);
       if (sunk) classes.push('sunk');
       if (preview?.keys.has(`${r},${c}`)) classes.push(preview.valid ? 'preview' : 'preview-invalid');
+      if (scans.some((s) => Math.abs(s.row - r) <= 1 && Math.abs(s.col - c) <= 1)) classes.push('scanned');
+      if (scanPreview?.has(`${r},${c}`)) classes.push('scan-preview');
       const className = classes.join(' ');
       const el = cells[r][c];
+      const scan = scans.find((s) => s.row === r && s.col === c);
+      renderScanBadge(el, scan);
       if (el.className !== className) el.className = className;
       if (sunk && el.style) {
         const seg = String(ship.cells.findIndex(([sr, sc]) => sr === r && sc === c));
@@ -70,10 +76,29 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
       const tabIndex = active ? 0 : -1;
       if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
       const state = sunk ? 'sunk' : shot ?? (showShip ? `${ship.name}` : 'water');
-      const ariaLabel = `${coordName(r, c)}, ${state}`;
+      const sonar = scan ? `, sonar: ${contacts(scan.count)} nearby` : '';
+      const ariaLabel = `${coordName(r, c)}, ${state}${sonar}`;
       if (el.getAttribute('aria-label') !== ariaLabel) el.setAttribute('aria-label', ariaLabel);
     }
   }
+}
+
+const contacts = (n) => `${n} ship cell${n === 1 ? '' : 's'}`;
+
+/** The sonar count badge shown on the centre cell of a scan. */
+function renderScanBadge(el, scan) {
+  if (!el.querySelector) return; // not a real DOM node (unit tests)
+  const badge = el.querySelector('.scan-count');
+  if (!scan) {
+    badge?.remove();
+    return;
+  }
+  if (badge?.textContent === String(scan.count)) return;
+  const node = badge ?? document.createElement('span');
+  node.className = 'scan-count';
+  node.setAttribute('aria-hidden', 'true');
+  node.textContent = String(scan.count);
+  if (!badge) el.append(node);
 }
 
 function shipEdges(ship, r, c) {
@@ -151,7 +176,8 @@ export function renderDock(listEl, fleet, board, activeId) {
   });
 }
 
-export function describeOutcome({ outcome, ship }) {
+export function describeOutcome({ outcome, ship, count }) {
+  if (outcome === 'scan') return `SCAN ${count} CONTACT${count === 1 ? '' : 'S'}`;
   if (outcome === 'sunk') return `SUNK ${ship.name.toUpperCase()}`;
   return outcome === 'hit' ? 'HIT' : 'MISS';
 }
@@ -179,7 +205,9 @@ export function renderLog(listEl, log) {
       span.textContent = text;
       li.append(span);
     }
-    li.setAttribute('aria-label', `Turn ${entry.volley}: ${f.who === 'YOU' ? 'you' : 'enemy'} fired at ${f.coord}, ${f.result.toLowerCase()}`);
+    li.setAttribute('aria-label', entry.outcome === 'scan'
+      ? `Turn ${entry.volley}: you scanned around ${f.coord}, ${contacts(entry.count)} detected`
+      : `Turn ${entry.volley}: ${f.who === 'YOU' ? 'you' : 'enemy'} fired at ${f.coord}, ${f.result.toLowerCase()}`);
     listEl.prepend(li);
   }
 }

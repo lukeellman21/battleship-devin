@@ -1,10 +1,12 @@
 import { Game, OVER, DIFFICULTIES, RULES, CLASSIC } from '../game/game.js';
 import { EMPTY_STATS, normalizeStats } from '../game/stats.js';
+import { Replay } from '../game/replay.js';
 
 export const KEYS = Object.freeze({
   game: 'battleship.game.v1',
   stats: 'battleship.stats.v1',
   settings: 'battleship.settings.v1',
+  replay: 'battleship.replay.v1',
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({ difficulty: 'normal', rules: CLASSIC, muted: false });
@@ -56,6 +58,19 @@ export function createStore(storage) {
     },
     saveGame: (game) => write(KEYS.game, game),
     clearGame: () => remove(KEYS.game),
+
+    /** The last finished battle, ready to watch, or null. */
+    loadReplay() {
+      const data = read(KEYS.replay);
+      if (!data) return null;
+      try {
+        return new Replay(data);
+      } catch {
+        remove(KEYS.replay);
+        return null;
+      }
+    },
+    saveReplay: (game) => write(KEYS.replay, game),
 
     loadStats: (fallback = EMPTY_STATS) => normalizeStats(read(KEYS.stats) ?? fallback),
     saveStats: (stats) => write(KEYS.stats, stats),
