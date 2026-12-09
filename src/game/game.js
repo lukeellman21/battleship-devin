@@ -1,5 +1,6 @@
 import { Board, placeFleetRandomly, inBounds } from './board.js';
-import { HuntTargetAI } from './ai.js';
+import { createAI, DIFFICULTIES } from './ai.js';
+import { createRng } from './rng.js';
 import { FLEET } from './ships.js';
 
 export const PLACEMENT = 'placement';
@@ -9,53 +10,125 @@ export const OVER = 'over';
 export const PLAYER = 'player';
 export const COMPUTER = 'computer';
 
+export const CLASSIC = 'classic';
+export const SALVO = 'salvo';
+export const RULES = Object.freeze([CLASSIC, SALVO]);
+export { DIFFICULTIES };
+
+const SAVE_VERSION = 1;
+
 /** Copy only what Battleship rules let the shooter know. */
 function publicResult({ outcome, ship }) {
   return ship ? { outcome, ship: { name: ship.name, length: ship.length } } : { outcome };
 }
 
+const afloat = (board) => board.ships.filter((s) => !board.isSunk(s)).length;
+
 export class Game {
-  constructor({ rng = Math.random } = {}) {
-    this.rng = rng;
+  /**
+   * @param {object} options
+   * @param {number} [options.seed] seeds the random numbers; needed for toJSON()
+   * @param {() => number} [options.rng] random source (defaults to one built from seed)
+   * @param {'easy'|'normal'|'hard'} [options.difficulty]
+   * @param {'classic'|'salvo'} [options.rules] salvo: one shot per ship still afloat
+   */
+  constructor({ seed = null, rng = null, difficulty = 'normal', rules = CLASSIC } = {}) {
+    this.#checkOptions(difficulty, rules);
+    this.seed = seed;
+    this.rng = rng ?? (seed === null ? Math.random : createRng(seed));
+    this.initialOptions = { difficulty, rules };
+    this.difficulty = difficulty;
+    this.rules = rules;
     this.phase = PLACEMENT;
     this.turn = PLAYER;
     this.winner = null;
+    this.shotsLeft = 0;
+    this.volley = 0;
+    this.log = []; // { volley, shooter, row, col, outcome, ship? }
+    this.history = []; // every accepted action, replayed by fromJSON
     this.playerBoard = new Board();
-    this.enemyBoard = placeFleetRandomly(new Board(), rng);
-    this.ai = new HuntTargetAI({ rng, fleetLengths: FLEET.map((s) => s.length) });
+    this.enemyBoard = placeFleetRandomly(new Board(), this.rng);
+    this.ai = this.#createAI();
+  }
+
+  #checkOptions(difficulty, rules) {
+    if (!DIFFICULTIES.includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
+    if (!RULES.includes(rules)) throw new Error(`Unknown rules: ${rules}`);
+  }
+
+  #createAI() {
+    return createAI(this.difficulty, { rng: this.rng, fleetLengths: FLEET.map((s) => s.length) });
+  }
+
+  /** Change difficulty or rules. Only allowed before the battle starts. */
+  setOptions({ difficulty = this.difficulty, rules = this.rules }) {
+    if (this.phase !== PLACEMENT) return false;
+    this.#checkOptions(difficulty, rules);
+    this.difficulty = difficulty;
+    this.rules = rules;
+    this.ai = this.#createAI();
+    this.history.push(['options', difficulty, rules]);
+    return true;
   }
 
   get nextShipToPlace() {
     return FLEET.find((spec) => !this.playerBoard.ships.some((s) => s.id === spec.id)) ?? null;
   }
 
-  canPlaceNext(row, col, orientation) {
-    const spec = this.nextShipToPlace;
+  #unplaced(id) {
+    const spec = id ? FLEET.find((s) => s.id === id) : this.nextShipToPlace;
+    if (!spec || this.playerBoard.ships.some((s) => s.id === spec.id)) return null;
+    return spec;
+  }
+
+  canPlaceNext(row, col, orientation, id = null) {
+    const spec = this.#unplaced(id);
     return this.phase === PLACEMENT && !!spec &&
       this.playerBoard.canPlace(spec.length, row, col, orientation);
   }
 
-  /** Place the next unplaced ship. Returns the ship, or null if not allowed. */
-  placeShip(row, col, orientation) {
-    if (!this.canPlaceNext(row, col, orientation)) return null;
-    return this.playerBoard.place(this.nextShipToPlace, row, col, orientation);
+  /** Place a ship (the next unplaced one by default). Returns it, or null if not allowed. */
+  placeShip(row, col, orientation, id = null) {
+    if (!this.canPlaceNext(row, col, orientation, id)) return null;
+    const ship = this.playerBoard.place(this.#unplaced(id), row, col, orientation);
+    this.history.push(['place', ship.id, row, col, orientation]);
+    return ship;
+  }
+
+  /** Pick a placed ship back up during placement. */
+  removeShip(id) {
+    if (this.phase !== PLACEMENT) return null;
+    const ship = this.playerBoard.remove(id);
+    if (ship) this.history.push(['remove', id]);
+    return ship;
   }
 
   randomizePlayerFleet() {
-    if (this.phase !== PLACEMENT) return;
+    if (this.phase !== PLACEMENT) return false;
     this.playerBoard = placeFleetRandomly(new Board(), this.rng);
+    this.history.push(['randomize']);
+    return true;
   }
 
   clearPlayerFleet() {
-    if (this.phase !== PLACEMENT) return;
+    if (this.phase !== PLACEMENT) return false;
     this.playerBoard = new Board();
+    this.history.push(['clear']);
+    return true;
   }
 
   startBattle() {
     if (this.phase !== PLACEMENT || this.nextShipToPlace) return false;
     this.phase = BATTLE;
-    this.turn = PLAYER;
+    this.#beginVolley(PLAYER);
+    this.history.push(['start']);
     return true;
+  }
+
+  /** Shots a side gets per turn: 1, or in salvo one per ship it has afloat. */
+  shotsPerTurn(side) {
+    if (this.rules === CLASSIC) return 1;
+    return afloat(side === PLAYER ? this.playerBoard : this.enemyBoard);
   }
 
   canPlayerFire(row, col) {
@@ -67,26 +140,81 @@ export class Game {
   playerFire(row, col) {
     if (!this.canPlayerFire(row, col)) return null;
     const result = publicResult(this.enemyBoard.receiveShot(row, col));
-    this.#afterShot(this.enemyBoard, PLAYER, COMPUTER);
-    return { row, col, ...result };
+    this.history.push(['fire', row, col]);
+    return this.#afterShot(this.enemyBoard, PLAYER, COMPUTER, row, col, result);
   }
 
-  /** Computer takes its turn. Returns the result, or null if it is not its turn. */
+  /** Computer takes one shot. Returns the result, or null if it is not its turn. */
   computerFire() {
     if (this.phase !== BATTLE || this.turn !== COMPUTER) return null;
     const { row, col } = this.ai.nextShot();
     const result = publicResult(this.playerBoard.receiveShot(row, col));
     this.ai.recordResult(row, col, result);
-    this.#afterShot(this.playerBoard, COMPUTER, PLAYER);
-    return { row, col, ...result };
+    this.history.push(['computer']);
+    return this.#afterShot(this.playerBoard, COMPUTER, PLAYER, row, col, result);
   }
 
-  #afterShot(targetBoard, shooter, other) {
+  #beginVolley(side) {
+    this.turn = side;
+    this.volley += 1;
+    this.shotsLeft = this.shotsPerTurn(side);
+  }
+
+  #afterShot(targetBoard, shooter, other, row, col, result) {
+    const entry = { volley: this.volley, shooter, row, col, ...result };
+    this.log.push(entry);
+    this.shotsLeft -= 1;
     if (targetBoard.allSunk()) {
       this.phase = OVER;
       this.winner = shooter;
-    } else {
-      this.turn = other;
+      this.shotsLeft = 0;
+    } else if (this.shotsLeft <= 0) {
+      this.#beginVolley(other);
+    }
+    return { row, col, ...result };
+  }
+
+  /** Shots and hits fired by one side so far. */
+  shotStats(side) {
+    const shots = this.log.filter((e) => e.shooter === side);
+    return { shots: shots.length, hits: shots.filter((e) => e.outcome !== 'miss').length };
+  }
+
+  /**
+   * A compact save: the seed plus every accepted action. Replaying it
+   * rebuilds the same boards, AI memory and log, so no hidden state needs to
+   * be stored separately.
+   */
+  toJSON() {
+    if (this.seed === null) throw new Error('Only seeded games can be saved');
+    return { version: SAVE_VERSION, seed: this.seed, ...this.initialOptions, history: this.history };
+  }
+
+  /** Rebuild a game from toJSON() output. Throws if the save is invalid. */
+  static fromJSON(data) {
+    if (!data || data.version !== SAVE_VERSION || !Number.isInteger(data.seed) || !Array.isArray(data.history)) {
+      throw new Error('Unrecognised save');
+    }
+    const game = new Game({ seed: data.seed, difficulty: data.difficulty, rules: data.rules });
+    for (const action of data.history) {
+      if (!Array.isArray(action) || !game.#replay(action)) {
+        throw new Error(`Save could not be replayed at ${JSON.stringify(action)}`);
+      }
+    }
+    return game;
+  }
+
+  #replay([type, ...args]) {
+    switch (type) {
+      case 'options': return this.setOptions({ difficulty: args[0], rules: args[1] });
+      case 'place': return !!this.placeShip(args[1], args[2], args[3], args[0]);
+      case 'remove': return !!this.removeShip(args[0]);
+      case 'randomize': return this.randomizePlayerFleet();
+      case 'clear': return this.clearPlayerFleet();
+      case 'start': return this.startBattle();
+      case 'fire': return !!this.playerFire(args[0], args[1]);
+      case 'computer': return !!this.computerFire();
+      default: return false;
     }
   }
 }
