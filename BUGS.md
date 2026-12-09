@@ -46,3 +46,30 @@ Real bugs found while building this game, logged when they were found. Each entr
 - **Fix:** keep the hover position only for mouse drops (`event.pointerType === 'mouse'`); touch and pen drops clear it.
 - **Commit:** [63164f4](https://github.com/lukeellman21/battleship-devin/commit/63164f4)
 - **Regression test:** none automated. The pointer handling lives in `src/ui/app.js`, which has no unit tests; the fix was verified by re-running the scripted touch drag.
+
+## 6. Releasing an Escape-cancelled drag picked the ship up
+
+- **Found:** Devin Review on PR #2, then reproduced with a scripted mouse drag in Chrome (17 ship cells before, 14 after).
+- **Symptom:** dragging a placed ship, pressing Escape, then releasing the mouse over the ship removed the ship from the board instead of leaving it in place.
+- **Root cause:** Escape ended the drag immediately, so the later `pointerup` found no drag and didn't set `suppressClick`. The browser's click on the ship then ran the normal "click a placed ship to pick it up" path.
+- **Fix:** Escape sets `suppressClick` when it cancels an active drag, and the next `pointerup` clears it after the click has been ignored.
+- **Commit:** [d0b3390](https://github.com/lukeellman21/battleship-devin/commit/d0b3390)
+- **Regression test:** none automated (pointer wiring in `src/ui/app.js`); verified by re-running the scripted drag.
+
+## 7. A game finished in one tab erased a result recorded by another tab
+
+- **Found:** Devin Review on PR #2, then reproduced in Chrome by recording a win in storage while a game was open and then losing that game: the record showed 1 played instead of 2.
+- **Symptom:** with two tabs open, finishing a game in the second tab overwrote the service record with only that tab's result.
+- **Root cause:** `finish()` added the result to the stats the tab loaded at startup, not to what was in storage now.
+- **Fix:** `finish()` re-reads stats with `store.loadStats(stats)` before recording. The argument is a fallback, so a browser without storage keeps the in-memory record.
+- **Commit:** [b087169](https://github.com/lukeellman21/battleship-devin/commit/b087169)
+- **Regression test:** `tests/storage.test.js`: "loading stats picks up games recorded by another tab, and keeps in-memory stats without storage" (covers the storage side; the call in `finish()` was verified in the browser).
+
+## 8. Touch drags couldn't reach the lower rows on short screens
+
+- **Found:** Devin Review on PR #2, then reproduced at 375×600 with touch emulation: the dock was at y=490 and row 10 at y=935, and holding a drag at the bottom edge didn't scroll.
+- **Symptom:** on a short phone screen, ships couldn't be dragged from the dock to rows below the fold. Tapping a ship and then a cell still worked.
+- **Root cause:** dock buttons and placement cells use `touch-action: none` so drags don't scroll the page, and nothing scrolled it during a drag.
+- **Fix:** while dragging, the page scrolls when the pointer is within 48 px of the top or bottom of the window.
+- **Commit:** [1192f5c](https://github.com/lukeellman21/battleship-devin/commit/1192f5c)
+- **Regression test:** none automated (pointer wiring in `src/ui/app.js`); verified by re-running the scripted touch drag, which now scrolls and drops the Destroyer on row 10.
