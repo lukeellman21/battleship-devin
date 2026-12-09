@@ -3,8 +3,11 @@ import { Replay } from '../game/replay.js';
 import { Board } from '../game/board.js';
 import { FLEET, HORIZONTAL, VERTICAL } from '../game/ships.js';
 import { recordGame } from '../game/stats.js';
+import { dailyKey, shareText } from '../game/daily.js';
+import { awardMedals } from '../game/medals.js';
+import { intelHeat, camouflageScore } from '../game/intel.js';
 import {
-  buildBoard, renderBoard, renderFleet, renderDock, renderLog, renderStats,
+  buildBoard, renderBoard, renderFleet, renderDock, renderLog, renderStats, renderMedals,
   previewCells, anchorFor, coordName,
 } from './render.js';
 import { createStore } from './storage.js';
@@ -50,6 +53,15 @@ const el = {
   resultTitle: $('result-title'),
   resultDetail: $('result-detail'),
   scan: $('scan'),
+  daily: $('daily'),
+  intel: $('intel'),
+  intelKey: $('intel-key'),
+  intelScore: $('intel-score'),
+  medals: $('medals'),
+  medalCount: $('medal-count'),
+  resultDaily: $('result-daily'),
+  resultMedals: $('result-medals'),
+  share: $('share'),
   replayOpen: $('replay-open'),
   replayBar: $('replay-bar'),
   replayBack: $('replay-back'),
@@ -86,6 +98,9 @@ let scanMode = false; // sonar armed: the next enemy-board tap scans instead of 
 let scanHover = null; // { row, col } previewing the scan area
 let savedReplay = store.loadReplay(); // the last finished battle
 let replay = null; // { model: Replay, timer, playing } while watching it
+let medals = store.loadMedals();
+let intel = null; // { heat, camouflage } once a battle is over
+let intelOn = false;
 
 sound.setMuted(settings.muted);
 
@@ -106,6 +121,8 @@ function resetTransientState() {
   selectedId = null;
   scanMode = false;
   scanHover = null;
+  intel = null;
+  intelOn = false;
   stopReplay();
 }
 
@@ -114,6 +131,18 @@ function newGame() {
   game = new Game({ seed: freshSeed(), difficulty: settings.difficulty, rules: settings.rules });
   save();
   setStatus('Place your fleet: drag ships onto your board, click a cell, or press Randomize.');
+  render();
+}
+
+function newDailyGame() {
+  resetTransientState();
+  const key = dailyKey();
+  game = Game.daily(key);
+  save();
+  const done = store.loadDaily()[key];
+  setStatus(done
+    ? `Daily challenge ${key}: you already finished today (${done.won ? 'victory' : 'defeat'} in ${done.shots} shots). This run won't change it.`
+    : `Daily challenge ${key}: everyone faces the same enemy fleet today. Normal opponent, classic rules. Place your fleet.`);
   render();
 }
 
@@ -176,10 +205,12 @@ function render() {
     };
   }
 
+  const showIntel = !replay && intelOn && !!intel;
   renderBoard(playerCells, g.playerBoard, {
     revealShips: true,
     preview,
     interactive: () => placing,
+    heat: showIntel ? intel.heat : null,
   });
   renderBoard(enemyCells, g.enemyBoard, {
     revealShips: !!replay || g.phase === OVER,
@@ -193,6 +224,7 @@ function render() {
   renderFleet(el.enemyFleet, FLEET, g.enemyBoard, { showDamage: false });
   renderLog(el.log, g.log);
   renderStats(el.stats, stats);
+  renderMedals(el.medals, el.medalCount, medals);
 
   el.placement.hidden = !placing;
   el.enemyOverlay.hidden = !placing;
@@ -211,7 +243,17 @@ function render() {
   if (placing) renderDock(el.dock, FLEET, g.playerBoard, ship?.id ?? null);
   el.difficulty.value = g.difficulty;
   el.rules.value = g.rules;
-  el.modeReadout.textContent = `${g.difficulty} · ${g.rules}`;
+  el.difficulty.disabled = !!g.daily;
+  el.rules.disabled = !!g.daily;
+  el.modeReadout.textContent = g.daily ? `daily · ${g.daily}` : `${g.difficulty} · ${g.rules}`;
+  el.daily.setAttribute('aria-pressed', String(!!game.daily));
+
+  el.intel.hidden = !!replay || !intel;
+  el.intel.setAttribute('aria-pressed', String(showIntel));
+  el.intel.textContent = showIntel ? 'Hide intel' : 'Enemy intel';
+  el.intelKey.hidden = !showIntel;
+  el.playerBoard.classList.toggle('intel', showIntel);
+  if (intel) el.intelScore.textContent = `Camouflage ${intel.camouflage}/100`;
 
   const salvoTurn = g.rules === SALVO && g.phase === BATTLE;
   el.shotsLeft.hidden = !salvoTurn;
@@ -610,6 +652,12 @@ function finish() {
   // Re-read first: another tab may have finished a game since this one loaded.
   stats = recordGame(store.loadStats(stats), { won, shots, hits });
   store.saveStats(stats);
+  const award = awardMedals(store.loadMedals(), game, stats);
+  medals = award.earned;
+  store.saveMedals(medals);
+  const daily = game.daily ? store.recordDaily(game.daily, { won, shots, hits }) : null;
+  const heat = intelHeat(game.log);
+  intel = { heat, camouflage: camouflageScore(heat, game.playerBoard) };
   store.saveReplay(game);
   try {
     savedReplay = new Replay(game.toJSON());
@@ -618,12 +666,29 @@ function finish() {
   }
   render();
   sound.play(won ? 'win' : 'lose');
-  setStatus(won ? 'Victory! The enemy fleet is destroyed.' : 'Defeat. Your fleet has been sunk.', won ? 'win' : 'loss');
+  const medalNote = award.fresh.length ? ` Medal earned: ${award.fresh.map((m) => m.name).join(', ')}.` : '';
+  setStatus(`${won ? 'Victory! The enemy fleet is destroyed.' : 'Defeat. Your fleet has been sunk.'}${medalNote} Check Enemy intel to see where it hunted.`, won ? 'win' : 'loss');
+  if (award.fresh.length) setTimeout(() => sound.play('medal'), 900);
   el.resultTitle.textContent = won ? 'Victory' : 'Defeat';
   el.resultDetail.textContent = won
     ? `You sank the enemy fleet in ${shots} shots (${accuracy}% accuracy). Win streak: ${stats.streak}.`
     : `The enemy sank your fleet in ${game.shotStats(COMPUTER).shots} shots. Its remaining ships are now revealed.`;
   el.dialog.dataset.result = won ? 'win' : 'loss';
+  el.resultMedals.hidden = award.fresh.length === 0;
+  el.resultMedals.replaceChildren(...award.fresh.map((m) => {
+    const li = document.createElement('li');
+    li.textContent = `${m.name}: ${m.description}`;
+    return li;
+  }));
+  el.resultDaily.hidden = !daily;
+  if (daily) {
+    const r = daily.result;
+    el.resultDaily.textContent = daily.first
+      ? `Daily challenge ${game.daily} recorded.`
+      : `Daily challenge ${game.daily}: your first attempt (${r.won ? 'victory' : 'defeat'} in ${r.shots} shots) is the one recorded.`;
+  }
+  el.share.hidden = !game.daily;
+  el.share.textContent = 'Share result';
   celebrate(won);
   const finished = game;
   setTimeout(() => {
@@ -691,6 +756,30 @@ el.mute.addEventListener('click', () => {
 });
 
 el.restart.addEventListener('click', newGame);
+el.daily.addEventListener('click', newDailyGame);
+
+el.intel.addEventListener('click', () => {
+  intelOn = !intelOn;
+  setStatus(intelOn
+    ? `Enemy intel: the hotter the cell, the more the enemy's own shot results pointed at it during the battle. Camouflage ${intel.camouflage}/100: higher means your ships sat in colder water.`
+    : 'Enemy intel hidden.');
+  render();
+});
+
+el.share.addEventListener('click', async () => {
+  const text = shareText(game, location.href.split(/[?#]/)[0]);
+  try {
+    if (navigator.share) {
+      await navigator.share({ text });
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+    el.share.textContent = 'Copied!';
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
+    window.prompt('Copy your result:', text);
+  }
+});
 el.dialog.addEventListener('close', () => {
   if (el.dialog.returnValue === 'again') newGame();
   if (el.dialog.returnValue === 'replay') startReplay();

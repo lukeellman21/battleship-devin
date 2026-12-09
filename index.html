@@ -21,6 +21,7 @@
     </div>
     <div class="top-actions">
       <span id="mode-readout" class="readout" aria-label="Current game mode"></span>
+      <button id="daily" class="btn btn-ghost" type="button" title="Today's challenge: the same enemy fleet for everyone">Daily</button>
       <button id="replay-open" class="btn btn-ghost" type="button" hidden>Replay</button>
       <button id="mute" class="btn btn-ghost" type="button" aria-pressed="false">Sound on</button>
       <button id="restart" class="btn btn-ghost" type="button">New game</button>
@@ -80,10 +81,15 @@
     <section class="panel" id="player-panel" aria-labelledby="player-title">
       <div class="panel-head">
         <h2 id="player-title">Your fleet</h2>
+        <button id="intel" class="btn btn-scan" type="button" aria-pressed="false" aria-controls="player-board" hidden>Enemy intel</button>
         <ul class="fleet" id="player-fleet" aria-label="Your ships"></ul>
       </div>
       <div class="board-wrap scope" id="player-scope">
         <div class="board" id="player-board" role="grid" aria-label="Your board"></div>
+      </div>
+      <div id="intel-key" class="intel-key" hidden>
+        <span>Cold</span><i class="heat-bar" aria-hidden="true"></i><span>Hot</span>
+        <span id="intel-score" class="readout"></span>
       </div>
     </section>
 
@@ -111,6 +117,10 @@
       <h2 id="stats-title">Service record</h2>
       <dl id="stats" class="stats"></dl>
     </section>
+    <section class="panel medals-panel" aria-labelledby="medals-title">
+      <h2 id="medals-title">Medals <span id="medal-count" class="medal-count"></span></h2>
+      <ul id="medals" class="medals"></ul>
+    </section>
   </section>
 
   <footer class="legend" aria-label="Legend">
@@ -123,7 +133,10 @@
   <dialog id="result-dialog" class="result">
     <h2 id="result-title"></h2>
     <p id="result-detail"></p>
+    <p id="result-daily" class="result-daily" hidden></p>
+    <ul id="result-medals" class="result-medals" aria-label="New medals" hidden></ul>
     <form method="dialog">
+      <button id="share" class="btn" type="button" hidden>Share result</button>
       <button id="watch-replay" class="btn" value="replay">Watch replay</button>
       <button id="play-again" class="btn btn-primary" value="again">Play again</button>
     </form>

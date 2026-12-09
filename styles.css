@@ -823,6 +823,95 @@ body[data-result="loss"] .boards { animation: shake 0.6s cubic-bezier(0.36, 0.07
 .replay-bar label { font-size: 0.8rem; color: var(--muted); }
 .result form { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 
+/* Enemy intel heat map (player board, after the battle) */
+#player-board .cell.heat {
+  background-image: linear-gradient(rgba(255, 140, 40, calc(var(--heat, 0) * 0.78)), rgba(255, 70, 40, calc(var(--heat, 0) * 0.78)));
+}
+#player-board.intel .cell.heat:not(.ship) { box-shadow: inset 0 0 0 1px rgba(255, 170, 80, calc(0.1 + var(--heat, 0) * 0.4)); }
+#player-board.intel .cell { animation: heat-in 0.6s ease-out; }
+@keyframes heat-in { from { filter: brightness(1.8); } to { filter: none; } }
+.intel-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.intel-key[hidden] { display: none; }
+.heat-bar {
+  width: 90px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--water), rgba(255, 140, 40, 0.55), rgba(255, 70, 40, 0.9));
+  box-shadow: inset 0 0 0 1px var(--grid-line);
+}
+#intel[aria-pressed="true"] { background: #ff8c28; border-color: #ff8c28; color: #1a0800; box-shadow: 0 0 14px rgba(255, 140, 40, 0.45); }
+
+/* Medals */
+.medals-panel { grid-column: 1 / -1; }
+.medal-count { margin-left: 6px; color: var(--warn); letter-spacing: 0.1em; }
+.medals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.medal {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid rgba(65, 240, 138, 0.1);
+  border-radius: 8px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--muted);
+  opacity: 0.6;
+}
+.medal.earned { opacity: 1; border-color: rgba(255, 209, 102, 0.45); background: rgba(255, 209, 102, 0.06); }
+.medal-name { display: block; color: var(--text); }
+.medal.earned .medal-name { color: var(--warn); }
+.medal-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px dashed var(--phosphor-dim);
+  font-size: 0.75rem;
+  color: var(--phosphor-dim);
+}
+.medal-icon::after { content: "?"; }
+.medal.earned .medal-icon {
+  border: 0;
+  color: #3a2500;
+  background: radial-gradient(circle at 35% 30%, #fff4cc, var(--warn) 55%, #a8741a);
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.5);
+}
+.medal.earned .medal-icon::after { content: "\2605"; }
+.result-medals { list-style: none; margin: -8px 0 18px; padding: 0; display: grid; gap: 6px; }
+.result-medals[hidden], .result-daily[hidden] { display: none; }
+.result-medals li {
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  border-radius: 8px;
+  color: var(--warn);
+  font-size: 0.8rem;
+  animation: rise 0.4s ease-out 0.3s backwards;
+}
+.result-medals li::before { content: "\2605  "; }
+.result .result-daily { margin-top: -10px; color: var(--phosphor); font-size: 0.85rem; }
+#daily[aria-pressed="true"] { color: var(--warn); border-color: rgba(255, 209, 102, 0.5); }
+select:disabled { opacity: 0.5; cursor: not-allowed; }
+
 @media (max-width: 760px) {
   .console { grid-template-columns: 1fr; }
 }
