@@ -344,7 +344,7 @@ document.addEventListener('pointerup', (event) => {
   // The click that follows this pointerup must not pick the ship up again.
   suppressClick = true;
   setTimeout(() => { suppressClick = false; }, 0);
-  drop(d, playerCellAt(event.clientX, event.clientY));
+  drop(d, playerCellAt(event.clientX, event.clientY), event.pointerType === 'mouse');
 });
 
 document.addEventListener('pointercancel', (event) => {
@@ -354,9 +354,10 @@ document.addEventListener('pointercancel', (event) => {
   if (d.active) drop(d, null);
 });
 
-function drop(d, pos) {
+function drop(d, pos, keepHover = false) {
   const at = pos && anchorFor(pos, d.offset, orientation);
-  hover = pos;
+  // A touch has no hover, so don't leave a stale preview where the finger lifted.
+  hover = keepHover ? pos : null;
   if (at && game.placeShip(at.row, at.col, orientation, d.spec.id)) {
     selectedId = null;
     sound.play('place');
