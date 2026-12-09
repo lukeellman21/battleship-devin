@@ -16,6 +16,8 @@ export const RULES = Object.freeze([CLASSIC, SALVO]);
 export { DIFFICULTIES };
 
 const SAVE_VERSION = 1;
+export const SCANS_PER_GAME = 1;
+export const SCAN_RADIUS = 1; // 3x3 area
 
 /** Copy only what Battleship rules let the shooter know. */
 function publicResult({ outcome, ship }) {
@@ -44,7 +46,9 @@ export class Game {
     this.winner = null;
     this.shotsLeft = 0;
     this.volley = 0;
-    this.log = []; // { volley, shooter, row, col, outcome, ship? }
+    this.scansLeft = SCANS_PER_GAME;
+    this.scans = []; // { row, col, count }
+    this.log = []; // { volley, shooter, row, col, outcome, ship?, count? }
     this.history = []; // every accepted action, replayed by fromJSON
     this.playerBoard = new Board();
     this.enemyBoard = placeFleetRandomly(new Board(), this.rng);
@@ -144,6 +148,30 @@ export class Game {
     return this.#afterShot(this.enemyBoard, PLAYER, COMPUTER, row, col, result);
   }
 
+  canPlayerScan(row, col) {
+    return this.phase === BATTLE && this.turn === PLAYER && this.scansLeft > 0 && inBounds(row, col);
+  }
+
+  /**
+   * Sonar scan: costs one shot and reports how many unhit ship cells lie in
+   * the 3x3 area centred on (row, col). Returns { row, col, count } or null.
+   */
+  playerScan(row, col) {
+    if (!this.canPlayerScan(row, col)) return null;
+    let count = 0;
+    for (const [r, c] of scanArea(row, col)) {
+      const cell = this.enemyBoard.cellAt(r, c);
+      if (cell.ship && !cell.shot) count += 1;
+    }
+    this.scansLeft -= 1;
+    const scan = { row, col, count };
+    this.scans.push(scan);
+    this.history.push(['scan', row, col]);
+    this.log.push({ volley: this.volley, shooter: PLAYER, row, col, outcome: 'scan', count });
+    this.#spendShot(COMPUTER);
+    return scan;
+  }
+
   /** Computer takes one shot. Returns the result, or null if it is not its turn. */
   computerFire() {
     if (this.phase !== BATTLE || this.turn !== COMPUTER) return null;
@@ -163,20 +191,24 @@ export class Game {
   #afterShot(targetBoard, shooter, other, row, col, result) {
     const entry = { volley: this.volley, shooter, row, col, ...result };
     this.log.push(entry);
-    this.shotsLeft -= 1;
     if (targetBoard.allSunk()) {
       this.phase = OVER;
       this.winner = shooter;
       this.shotsLeft = 0;
-    } else if (this.shotsLeft <= 0) {
-      this.#beginVolley(other);
+    } else {
+      this.#spendShot(other);
     }
     return { row, col, ...result };
   }
 
+  #spendShot(other) {
+    this.shotsLeft -= 1;
+    if (this.shotsLeft <= 0) this.#beginVolley(other);
+  }
+
   /** Shots and hits fired by one side so far. */
   shotStats(side) {
-    const shots = this.log.filter((e) => e.shooter === side);
+    const shots = this.log.filter((e) => e.shooter === side && e.outcome !== 'scan');
     return { shots: shots.length, hits: shots.filter((e) => e.outcome !== 'miss').length };
   }
 
@@ -197,14 +229,17 @@ export class Game {
     }
     const game = new Game({ seed: data.seed, difficulty: data.difficulty, rules: data.rules });
     for (const action of data.history) {
-      if (!Array.isArray(action) || !game.#replay(action)) {
+      if (!game.applyAction(action)) {
         throw new Error(`Save could not be replayed at ${JSON.stringify(action)}`);
       }
     }
     return game;
   }
 
-  #replay([type, ...args]) {
+  /** Apply one entry of `history` (as a replay does). Returns false if it isn't allowed. */
+  applyAction(action) {
+    if (!Array.isArray(action)) return false;
+    const [type, ...args] = action;
     switch (type) {
       case 'options': return this.setOptions({ difficulty: args[0], rules: args[1] });
       case 'place': return !!this.placeShip(args[1], args[2], args[3], args[0]);
@@ -214,7 +249,19 @@ export class Game {
       case 'start': return this.startBattle();
       case 'fire': return !!this.playerFire(args[0], args[1]);
       case 'computer': return !!this.computerFire();
+      case 'scan': return !!this.playerScan(args[0], args[1]);
       default: return false;
     }
   }
+}
+
+/** In-bounds cells of the sonar scan area centred on (row, col). */
+export function scanArea(row, col) {
+  const cells = [];
+  for (let r = row - SCAN_RADIUS; r <= row + SCAN_RADIUS; r++) {
+    for (let c = col - SCAN_RADIUS; c <= col + SCAN_RADIUS; c++) {
+      if (inBounds(r, c)) cells.push([r, c]);
+    }
+  }
+  return cells;
 }
