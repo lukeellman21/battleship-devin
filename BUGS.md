@@ -37,3 +37,12 @@ Real bugs found while building this game, logged when they were found. Each entr
 - **Fix:** `#markSunk` now lists every placement of the sunk ship that fits the hits. Other cells are written off only when exactly one placement fits. Otherwise only the final shot is marked sunk and the other hits stay live targets.
 - **Commit:** [e359910](https://github.com/lukeellman21/battleship-devin/commit/e359910)
 - **Regression tests:** `tests/ai.test.js`: "the AI never writes off a hit on a ship that is still afloat" (2,000 random and 20,000 crowded games, checked against the real board after every shot) and "a sink that fits two lines of hits writes off only the final shot"
+
+## 5. Stale red preview left on the board after a touch drag
+
+- **Found:** scripted touch drag (Chrome DevTools touch events, 390 px phone viewport) while testing drag-and-drop placement.
+- **Symptom:** after dragging the Cruiser from the dock and lifting the finger, the ship was placed correctly, but a red "doesn't fit" preview for the next ship stayed on the board where the finger had been.
+- **Root cause:** the drop handler kept the drop cell as the hover position so a mouse user sees the next ship's preview under the cursor. A touch has no hover, so nothing ever cleared it, and the next ship's preview overlapped the ship just placed.
+- **Fix:** keep the hover position only for mouse drops (`event.pointerType === 'mouse'`); touch and pen drops clear it.
+- **Commit:** [63164f4](https://github.com/lukeellman21/battleship-devin/commit/63164f4)
+- **Regression test:** none automated. The pointer handling lives in `src/ui/app.js`, which has no unit tests; the fix was verified by re-running the scripted touch drag.
