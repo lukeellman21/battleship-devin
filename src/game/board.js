@@ -51,6 +51,20 @@ export class Board {
     return ship;
   }
 
+  /** Take a ship off the board (placement only: it must not have been hit). */
+  remove(id) {
+    const ship = this.ships.find((s) => s.id === id);
+    if (!ship || ship.hits > 0) return null;
+    for (const [r, c] of ship.cells) this.occupied.delete(key(r, c));
+    this.ships = this.ships.filter((s) => s !== ship);
+    return ship;
+  }
+
+  /** Orientation of a placed ship. */
+  static orientationOf(ship) {
+    return ship.length > 1 && ship.cells[0][0] === ship.cells[1][0] ? HORIZONTAL : VERTICAL;
+  }
+
   hasShot(row, col) {
     return this.shots.has(key(row, col));
   }
