@@ -1,4 +1,5 @@
 import { BOARD_SIZE, HORIZONTAL } from '../game/ships.js';
+import { winRate } from '../game/stats.js';
 
 export const COLUMNS = 'ABCDEFGHIJ';
 
@@ -42,7 +43,9 @@ function label(text) {
  * Update cell classes from board state. Only touches cells whose state
  * changed, so CSS animations play once per new shot.
  */
-export function renderBoard(cells, board, { revealShips, preview = null, interactive = () => false }) {
+export function renderBoard(cells, board, {
+  revealShips, preview = null, interactive = () => false, scans = [], scanPreview = null,
+}) {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const { ship, shot, sunk } = board.cellAt(r, c);
@@ -52,8 +55,12 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
       if (shot) classes.push(shot);
       if (sunk) classes.push('sunk');
       if (preview?.keys.has(`${r},${c}`)) classes.push(preview.valid ? 'preview' : 'preview-invalid');
+      if (scans.some((s) => Math.abs(s.row - r) <= 1 && Math.abs(s.col - c) <= 1)) classes.push('scanned');
+      if (scanPreview?.has(`${r},${c}`)) classes.push('scan-preview');
       const className = classes.join(' ');
       const el = cells[r][c];
+      const scan = scans.find((s) => s.row === r && s.col === c);
+      renderScanBadge(el, scan);
       if (el.className !== className) el.className = className;
       if (sunk && el.style) {
         const seg = String(ship.cells.findIndex(([sr, sc]) => sr === r && sc === c));
@@ -69,10 +76,29 @@ export function renderBoard(cells, board, { revealShips, preview = null, interac
       const tabIndex = active ? 0 : -1;
       if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
       const state = sunk ? 'sunk' : shot ?? (showShip ? `${ship.name}` : 'water');
-      const ariaLabel = `${coordName(r, c)}, ${state}`;
+      const sonar = scan ? `, sonar: ${contacts(scan.count)} nearby` : '';
+      const ariaLabel = `${coordName(r, c)}, ${state}${sonar}`;
       if (el.getAttribute('aria-label') !== ariaLabel) el.setAttribute('aria-label', ariaLabel);
     }
   }
+}
+
+const contacts = (n) => `${n} ship cell${n === 1 ? '' : 's'}`;
+
+/** The sonar count badge shown on the centre cell of a scan. */
+function renderScanBadge(el, scan) {
+  if (!el.querySelector) return; // not a real DOM node (unit tests)
+  const badge = el.querySelector('.scan-count');
+  if (!scan) {
+    badge?.remove();
+    return;
+  }
+  if (badge?.textContent === String(scan.count)) return;
+  const node = badge ?? document.createElement('span');
+  node.className = 'scan-count';
+  node.setAttribute('aria-hidden', 'true');
+  node.textContent = String(scan.count);
+  if (!badge) el.append(node);
 }
 
 function shipEdges(ship, r, c) {
@@ -110,4 +136,106 @@ export function previewCells(length, row, col, orientation) {
     keys.add(orientation === HORIZONTAL ? `${row},${col + i}` : `${row + i},${col}`);
   }
   return keys;
+}
+
+/** Top-left cell for a ship held by its `offset`-th segment over `pos`. */
+export function anchorFor(pos, offset, orientation) {
+  return orientation === HORIZONTAL
+    ? { row: pos.row, col: pos.col - offset }
+    : { row: pos.row - offset, col: pos.col };
+}
+
+/** Ships waiting to be placed (placed ones stay listed, dimmed). Built once, then updated. */
+export function renderDock(listEl, fleet, board, activeId) {
+  if (listEl.children.length !== fleet.length) {
+    listEl.replaceChildren(...fleet.map((spec) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dock-ship';
+      btn.dataset.id = spec.id;
+      const name = document.createElement('span');
+      name.textContent = spec.name;
+      const hull = document.createElement('span');
+      hull.className = 'dock-hull';
+      hull.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < spec.length; i++) hull.append(document.createElement('i'));
+      btn.append(hull, name);
+      li.append(btn);
+      return li;
+    }));
+  }
+  fleet.forEach((spec, i) => {
+    const btn = listEl.children[i].firstChild;
+    const placed = board.ships.some((s) => s.id === spec.id);
+    const className = `dock-ship${placed ? ' placed' : ''}${spec.id === activeId ? ' active' : ''}`;
+    if (btn.className !== className) btn.className = className;
+    btn.setAttribute('aria-disabled', String(placed));
+    btn.setAttribute('aria-pressed', String(spec.id === activeId));
+    btn.setAttribute('aria-label', `${spec.name}, ${spec.length} cells${placed ? ', placed' : ''}`);
+  });
+}
+
+export function describeOutcome({ outcome, ship, count }) {
+  if (outcome === 'scan') return `SCAN ${count} CONTACT${count === 1 ? '' : 'S'}`;
+  if (outcome === 'sunk') return `SUNK ${ship.name.toUpperCase()}`;
+  return outcome === 'hit' ? 'HIT' : 'MISS';
+}
+
+export function formatLogEntry(entry) {
+  return {
+    turn: String(entry.volley).padStart(2, '0'),
+    who: entry.shooter === 'player' ? 'YOU' : 'ENEMY',
+    coord: coordName(entry.row, entry.col),
+    result: describeOutcome(entry),
+  };
+}
+
+/** Newest shot first. Only adds entries that aren't shown yet. */
+export function renderLog(listEl, log) {
+  if (listEl.children.length > log.length) listEl.replaceChildren();
+  for (let i = listEl.children.length; i < log.length; i++) {
+    const entry = log[i];
+    const f = formatLogEntry(entry);
+    const li = document.createElement('li');
+    li.className = `log-${entry.shooter} log-${entry.outcome}`;
+    for (const [cls, text] of [['log-turn', f.turn], ['log-who', f.who], ['log-coord', f.coord], ['log-result', f.result]]) {
+      const span = document.createElement('span');
+      span.className = cls;
+      span.textContent = text;
+      li.append(span);
+    }
+    li.setAttribute('aria-label', entry.outcome === 'scan'
+      ? `Turn ${entry.volley}: you scanned around ${f.coord}, ${contacts(entry.count)} detected`
+      : `Turn ${entry.volley}: ${f.who === 'YOU' ? 'you' : 'enemy'} fired at ${f.coord}, ${f.result.toLowerCase()}`);
+    listEl.prepend(li);
+  }
+}
+
+export function statRows(stats) {
+  return [
+    ['Wins', stats.wins],
+    ['Losses', stats.losses],
+    ['Win rate', stats.played ? `${winRate(stats)}%` : '—'],
+    ['Streak', stats.streak],
+    ['Best streak', stats.bestStreak],
+    ['Best accuracy', stats.bestAccuracy === null ? '—' : `${stats.bestAccuracy}%`],
+    ['Fewest shots', stats.fewestShots ?? '—'],
+  ];
+}
+
+export function renderStats(dl, stats) {
+  const rows = statRows(stats);
+  const key = JSON.stringify(rows);
+  if (dl.dataset.key === key) return;
+  dl.dataset.key = key;
+  dl.replaceChildren(...rows.map(([label, value]) => {
+    const div = document.createElement('div');
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = label;
+    dd.textContent = String(value);
+    div.append(dt, dd);
+    return div;
+  }));
 }

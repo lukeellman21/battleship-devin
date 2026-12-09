@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, PLACEMENT, BATTLE, OVER, PLAYER, COMPUTER } from '../src/game/game.js';
+import { Game, PLACEMENT, BATTLE, OVER, PLAYER, COMPUTER, SALVO } from '../src/game/game.js';
 import { createRng } from '../src/game/rng.js';
 import { FLEET, HORIZONTAL } from '../src/game/ships.js';
 
@@ -182,4 +182,98 @@ test('full games always end with exactly one winner', () => {
     assert.ok(loserBoard.allSunk());
     assert.equal(winnerBoard.allSunk(), false);
   }
+});
+
+// --- Placement by ship, options and salvo -----------------------------------
+
+test('any unplaced ship can be placed, picked up and placed again', () => {
+  const game = new Game({ rng: createRng(1) });
+  assert.ok(game.placeShip(0, 0, HORIZONTAL, 'destroyer'));
+  assert.equal(game.placeShip(5, 5, HORIZONTAL, 'destroyer'), null, 'already placed');
+  assert.equal(game.nextShipToPlace.id, 'carrier');
+  assert.equal(game.removeShip('destroyer').id, 'destroyer');
+  assert.equal(game.removeShip('destroyer'), null);
+  assert.ok(game.placeShip(0, 0, HORIZONTAL, 'carrier'), 'freed cells can be reused');
+  assert.equal(game.placeShip(9, 9, HORIZONTAL, 'kraken'), null);
+  game.randomizePlayerFleet();
+  game.startBattle();
+  assert.equal(game.removeShip('carrier'), null, 'ships are fixed once the battle starts');
+});
+
+test('difficulty and rules can change before the battle only', () => {
+  const game = new Game({ rng: createRng(1) });
+  assert.equal(game.ai.constructor.name, 'HuntTargetAI');
+  assert.equal(game.setOptions({ difficulty: 'easy' }), true);
+  assert.equal(game.ai.constructor.name, 'RandomAI');
+  assert.equal(game.setOptions({ difficulty: 'hard', rules: SALVO }), true);
+  assert.equal(game.ai.constructor.name, 'ProbabilityAI');
+  assert.equal(game.rules, SALVO);
+  assert.throws(() => game.setOptions({ rules: 'chess' }), /Unknown rules/);
+  game.randomizePlayerFleet();
+  game.startBattle();
+  assert.equal(game.setOptions({ difficulty: 'easy' }), false);
+  assert.equal(game.difficulty, 'hard');
+});
+
+test('salvo: each side fires one shot per ship it has afloat', () => {
+  const game = new Game({ rng: createRng(8), rules: SALVO });
+  game.randomizePlayerFleet();
+  game.startBattle();
+  const misses = enemyEmptyCells(game);
+  assert.equal(game.shotsLeft, 5);
+  for (let i = 0; i < 4; i++) {
+    game.playerFire(...misses.shift());
+    assert.equal(game.turn, PLAYER, `shot ${i + 1} keeps the turn`);
+  }
+  game.playerFire(...misses.shift());
+  assert.equal(game.turn, COMPUTER);
+  assert.equal(game.shotsLeft, 5);
+  for (let i = 0; i < 5; i++) assert.ok(game.computerFire());
+  assert.equal(game.computerFire(), null, 'the computer volley is over');
+  assert.equal(game.turn, PLAYER);
+  assert.deepEqual([...new Set(game.log.map((e) => e.volley))], [1, 2]);
+});
+
+test('salvo: losing a ship shrinks the next volley', () => {
+  const game = new Game({ rng: createRng(9), rules: SALVO });
+  game.randomizePlayerFleet();
+  game.startBattle();
+  const destroyer = game.enemyBoard.ships.find((s) => s.id === 'destroyer');
+  for (const [r, c] of destroyer.cells) game.playerFire(r, c);
+  const misses = enemyEmptyCells(game);
+  while (game.turn === PLAYER) game.playerFire(...misses.shift());
+  assert.equal(game.shotsPerTurn(COMPUTER), 4);
+  assert.equal(game.shotsLeft, 4, 'the computer lost its Destroyer, so it fires 4');
+});
+
+test('salvo: full games end with one winner and no one fires out of turn', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const game = new Game({ rng: createRng(seed), rules: SALVO, difficulty: 'hard' });
+    game.randomizePlayerFleet();
+    game.startBattle();
+    const cells = enemyEmptyCells(game).concat(enemyShipCells(game));
+    while (game.phase === BATTLE) {
+      if (game.turn === PLAYER) {
+        assert.equal(game.computerFire(), null);
+        assert.ok(game.playerFire(...cells.shift()));
+      } else {
+        assert.equal(game.playerFire(...cells[0]), null);
+        assert.ok(game.computerFire());
+      }
+    }
+    assert.ok([PLAYER, COMPUTER].includes(game.winner));
+    assert.ok(game.shotStats(COMPUTER).shots <= 100);
+  }
+});
+
+test('the battle log records every shot in order', () => {
+  const game = battleGame(6);
+  const [r, c] = enemyShipCells(game)[0];
+  game.playerFire(r, c);
+  game.computerFire();
+  assert.equal(game.log.length, 2);
+  assert.deepEqual(game.log[0], { volley: 1, shooter: PLAYER, row: r, col: c, outcome: 'hit' });
+  assert.equal(game.log[1].shooter, COMPUTER);
+  assert.equal(game.log[1].volley, 2);
+  assert.deepEqual(game.shotStats(PLAYER), { shots: 1, hits: 1 });
 });
