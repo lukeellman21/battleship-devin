@@ -104,9 +104,19 @@ class ShotTrackingAI {
     if (!this.#pending || this.#pending.row !== row || this.#pending.col !== col) {
       throw new Error(`Result for ${row},${col} does not match the AI's last shot`);
     }
-    const outcome = result?.outcome;
-    if (!OUTCOMES.has(outcome)) throw new Error(`Unknown outcome: ${outcome}`);
+    this.#checkOutcome(result);
     this.#pending = null;
+    this.observe(row, col, result);
+  }
+
+  /**
+   * Learn from a public shot result without having picked the shot, e.g. to
+   * rebuild what the AI knew after a battle. Same inputs as recordResult.
+   */
+  observe(row, col, result) {
+    this.#checkOutcome(result);
+    if (!this.isUnknown(row, col)) throw new Error(`Cell ${row},${col} was already fired at`);
+    const outcome = result.outcome;
     this.#shots += 1;
 
     if (outcome === 'miss') {
@@ -121,6 +131,10 @@ class ShotTrackingAI {
       if (i !== -1) this.#remaining.splice(i, 1);
       this.#markSunk(row, col, length);
     }
+  }
+
+  #checkOutcome(result) {
+    if (!OUTCOMES.has(result?.outcome)) throw new Error(`Unknown outcome: ${result?.outcome}`);
   }
 
   // Work out which hit cells belong to the ship that just sank. The ship
@@ -224,9 +238,7 @@ export class HuntTargetAI extends ShotTrackingAI {
  */
 export class ProbabilityAI extends ShotTrackingAI {
   candidates() {
-    const hits = this.unresolvedHits();
-    let scores = this.#density(hits.length > 0);
-    if (!scores) scores = this.#density(false);
+    const scores = this.heatMap();
     if (!scores) return this.unknownCells();
     let best = 0;
     let cells = [];
@@ -237,6 +249,14 @@ export class ProbabilityAI extends ShotTrackingAI {
       }
     }
     return cells;
+  }
+
+  /**
+   * How strongly each unknown cell is expected to hold a ship (placement
+   * counts; 0 for cells already fired at), or null if no ship fits anywhere.
+   */
+  heatMap() {
+    return this.#density(this.unresolvedHits().length > 0) ?? this.#density(false);
   }
 
   /** Placement-count grid over unknown cells, or null if nothing fits. */
