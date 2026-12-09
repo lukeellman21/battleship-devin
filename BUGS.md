@@ -82,3 +82,30 @@ Real bugs found while building this game, logged when they were found. Each entr
 - **Fix:** `.board-wrap` now has `overflow: hidden` (with 3 px padding so focus rings stay visible), which clips the sweep and the shot pings to the board.
 - **Commit:** [4b13e3e](https://github.com/lukeellman21/battleship-devin/commit/4b13e3e)
 - **Regression test:** `tests/styles.test.js`: "the rotating sweep and shot pings are clipped to the board, so phones never scroll sideways". The full WebKit iPhone and Chrome Android runs now stay at the screen width with zoom 1.0.
+
+## 10. Earned medals disappeared when storage was blocked
+
+- **Found:** Devin Review on PR #3, then confirmed with a storage test using a store whose reads and writes throw.
+- **Symptom:** with browser storage blocked (e.g. some private modes), a medal earned in one battle vanished from the Medals panel after the next battle unless it was earned again.
+- **Root cause:** `finish()` scored each battle against `store.loadMedals()`, which returns an empty set when storage can't be read, instead of also using the medals already held in memory.
+- **Fix:** `loadMedals(fallback)` merges the in-memory medals with whatever storage holds, and `finish()` passes them in (the same pattern the service record uses).
+- **Commit:** [1081288](https://github.com/lukeellman21/battleship-devin/commit/1081288)
+- **Regression test:** `tests/storage.test.js`: "medals earned this session survive when storage is blocked or empty"
+
+## 11. A daily result was forgotten when storage couldn't save it
+
+- **Found:** Devin Review on PR #3, then confirmed with a storage test using a throwing store.
+- **Symptom:** with storage blocked, finishing today's challenge said it was recorded, but the next attempt in the same session was treated as the first again and replaced it.
+- **Root cause:** `recordDaily` only read previous results from storage, so a failed write left no trace.
+- **Fix:** the page keeps daily results in memory as well, and `loadDaily(fallback)` / `recordDaily(key, result, fallback)` merge them with storage.
+- **Commit:** [159a707](https://github.com/lukeellman21/battleship-devin/commit/159a707)
+- **Regression test:** `tests/storage.test.js`: "a daily result is still known this session when storage cannot save it"
+
+## 12. Pressing Daily during today's challenge restarted it
+
+- **Found:** Devin Review on PR #3, then reproduced in Chrome: start today's challenge, fire a shot, press Daily again. The battle log went from 2 entries to 0 and the battle was back at placement.
+- **Symptom:** an accidental second tap on Daily threw away the challenge in progress.
+- **Root cause:** `newDailyGame()` always built a fresh `Game.daily(key)`, even when the current game was already today's unfinished challenge.
+- **Fix:** if today's challenge is already under way, Daily keeps it and says so. (Pressing Daily from a normal game still starts the challenge, just as New game starts over.)
+- **Commit:** [f0ef9ce](https://github.com/lukeellman21/battleship-devin/commit/f0ef9ce)
+- **Regression test:** none automated (button wiring in `src/ui/app.js`); verified by re-running the scripted Chrome repro, where the log keeps its 2 entries.
