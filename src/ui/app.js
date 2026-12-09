@@ -337,7 +337,11 @@ document.addEventListener('pointermove', (event) => {
 });
 
 document.addEventListener('pointerup', (event) => {
-  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (!drag || event.pointerId !== drag.pointerId) {
+    // A drag cancelled with Escape: the click after this release must not pick the ship up.
+    if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
+    return;
+  }
   const d = drag;
   endDrag();
   if (!d.active) return; // a plain click: the click handlers take it from here
@@ -415,7 +419,10 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && game.phase === PLACEMENT && (drag || selectedId)) {
     const d = drag;
     endDrag();
-    if (d?.active) drop(d, null);
+    if (d?.active) {
+      suppressClick = true;
+      drop(d, null);
+    }
     selectedId = null;
     render();
   }
