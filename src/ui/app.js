@@ -136,8 +136,15 @@ function newGame() {
 }
 
 function newDailyGame() {
-  resetTransientState();
   const key = dailyKey();
+  if (game.daily === key && game.phase !== OVER) {
+    // Today's challenge is already under way: keep it rather than restart it.
+    stopReplay();
+    setStatus(`Daily challenge ${key} is already in progress.${salvoNote()}`);
+    render();
+    return;
+  }
+  resetTransientState();
   game = Game.daily(key);
   save();
   const done = store.loadDaily(dailyResults)[key];
