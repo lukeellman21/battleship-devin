@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore, KEYS, DEFAULT_SETTINGS } from '../src/ui/storage.js';
 import { Game, BATTLE, OVER, COMPUTER } from '../src/game/game.js';
-import { EMPTY_STATS } from '../src/game/stats.js';
+import { EMPTY_STATS, recordGame } from '../src/game/stats.js';
 
 function memoryStorage() {
   const data = new Map();
@@ -85,4 +85,20 @@ test('a missing or throwing storage never breaks the game', () => {
     assert.deepEqual(store.loadStats(), EMPTY_STATS);
     assert.deepEqual(store.loadSettings(), DEFAULT_SETTINGS);
   }
+});
+
+test('loading stats picks up games recorded by another tab, and keeps in-memory stats without storage', () => {
+  const storage = memoryStorage();
+  const tabA = createStore(storage);
+  const tabB = createStore(storage);
+  const inMemoryB = tabB.loadStats();
+  tabA.saveStats(recordGame(tabA.loadStats(), { won: true, shots: 40, hits: 17 }));
+  const finishedB = recordGame(tabB.loadStats(inMemoryB), { won: false, shots: 60, hits: 12 });
+  assert.equal(finishedB.played, 2);
+  assert.equal(finishedB.wins, 1);
+  assert.equal(finishedB.losses, 1);
+
+  const offline = createStore(null);
+  const kept = recordGame(EMPTY_STATS, { won: true, shots: 50, hits: 17 });
+  assert.deepEqual(offline.loadStats(kept), kept);
 });

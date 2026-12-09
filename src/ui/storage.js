@@ -1,5 +1,5 @@
 import { Game, OVER, DIFFICULTIES, RULES, CLASSIC } from '../game/game.js';
-import { normalizeStats } from '../game/stats.js';
+import { EMPTY_STATS, normalizeStats } from '../game/stats.js';
 
 export const KEYS = Object.freeze({
   game: 'battleship.game.v1',
@@ -57,7 +57,7 @@ export function createStore(storage) {
     saveGame: (game) => write(KEYS.game, game),
     clearGame: () => remove(KEYS.game),
 
-    loadStats: () => normalizeStats(read(KEYS.stats)),
+    loadStats: (fallback = EMPTY_STATS) => normalizeStats(read(KEYS.stats) ?? fallback),
     saveStats: (stats) => write(KEYS.stats, stats),
 
     loadSettings() {

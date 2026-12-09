@@ -514,7 +514,8 @@ function finish() {
   const won = game.winner === PLAYER;
   const { shots, hits } = game.shotStats(PLAYER);
   const accuracy = shots ? Math.round((hits / shots) * 100) : 0;
-  stats = recordGame(stats, { won, shots, hits });
+  // Re-read first: another tab may have finished a game since this one loaded.
+  stats = recordGame(store.loadStats(stats), { won, shots, hits });
   store.saveStats(stats);
   render();
   sound.play(won ? 'win' : 'lose');
