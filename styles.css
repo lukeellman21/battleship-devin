@@ -312,7 +312,10 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 
 /* Each board sits on a radar scope: range rings, a crosshair, and a rotating
    sweep while that side is active. */
-.board-wrap { position: relative; border-radius: 8px; isolation: isolate; }
+/* Clip the rotating sweep and edge pings: on phones anything poking past the
+   screen edge lets the page scroll sideways (iOS zooms out to fit it). The
+   3px padding keeps focus rings visible. */
+.board-wrap { position: relative; border-radius: 8px; isolation: isolate; overflow: hidden; padding: 3px; margin: -3px; }
 .scope::before {
   content: "";
   position: absolute;

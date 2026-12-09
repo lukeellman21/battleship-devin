@@ -34,3 +34,9 @@ test('placement cells opt out of touch scrolling so ships can be dragged on phon
   assert.match(rule('.board.placing .cell'), /touch-action:\s*none/);
   assert.match(rule('.dock-ship'), /touch-action:\s*none/);
 });
+
+test('the rotating sweep and shot pings are clipped to the board, so phones never scroll sideways', () => {
+  // The sweep is a rotating square; unclipped, its corners widened the page on
+  // narrow screens (iOS zoomed out to fit, Android could pan sideways).
+  assert.match(rule('.board-wrap'), /overflow:\s*hidden/);
+});
