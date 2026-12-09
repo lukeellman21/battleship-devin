@@ -123,3 +123,28 @@ test('the last finished battle is kept for replay; broken replays are dropped', 
   assert.equal(storage.getItem(KEYS.replay), null);
   assert.equal(createStore(brokenStorage).loadReplay(), null);
 });
+
+test('the first finished daily attempt is the one recorded', () => {
+  const storage = memoryStorage();
+  const store = createStore(storage);
+  assert.deepEqual(store.loadDaily(), {});
+  assert.deepEqual(store.recordDaily('2026-12-09', { won: true, shots: 40, hits: 17 }),
+    { result: { won: true, shots: 40, hits: 17 }, first: true });
+  assert.deepEqual(createStore(storage).recordDaily('2026-12-09', { won: false, shots: 60, hits: 10 }),
+    { result: { won: true, shots: 40, hits: 17 }, first: false });
+  assert.equal(store.recordDaily('nope', { won: true, shots: 1, hits: 1 }), null);
+  assert.deepEqual(Object.keys(store.loadDaily()), ['2026-12-09']);
+  storage.setItem(KEYS.daily, '{oops');
+  assert.deepEqual(store.loadDaily(), {});
+  assert.equal(createStore(brokenStorage).recordDaily('2026-12-09', { won: true, shots: 1, hits: 1 }).first, true);
+});
+
+test('medals persist and corrupt medal data is ignored', () => {
+  const storage = memoryStorage();
+  const store = createStore(storage);
+  store.saveMedals({ 'first-win': true, fake: true });
+  assert.deepEqual(createStore(storage).loadMedals(), { 'first-win': true });
+  storage.setItem(KEYS.medals, 'not json');
+  assert.deepEqual(store.loadMedals(), {});
+  assert.deepEqual(createStore(brokenStorage).loadMedals(), {});
+});
