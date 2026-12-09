@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HuntTargetAI } from '../src/game/ai.js';
+import { HuntTargetAI, RandomAI, ProbabilityAI, createAI, DIFFICULTIES } from '../src/game/ai.js';
 import { Board, placeFleetRandomly } from '../src/game/board.js';
 import { createRng, randomInt } from '../src/game/rng.js';
 import { HORIZONTAL, VERTICAL } from '../src/game/ships.js';
@@ -280,4 +280,116 @@ test('a sink that fits two lines of hits writes off only the final shot', () => 
   assert.equal(ai.knowledgeAt(5, 2), 'hit', 'Submarine hit must stay live');
   assert.equal(ai.knowledgeAt(4, 1), 'hit', 'ambiguous, so not written off');
   assert.equal(ai.mode, 'target');
+});
+
+// --- Difficulty levels ------------------------------------------------------
+
+const playGame = (difficulty, seed) => {
+  const board = placeFleetRandomly(new Board(), createRng(seed));
+  const ai = createAI(difficulty, { rng: createRng(seed * 7919 + 1) });
+  return { board, ai, log: playOut(ai, board) };
+};
+
+test('createAI maps each difficulty to its opponent', () => {
+  assert.deepEqual([...DIFFICULTIES], ['easy', 'normal', 'hard']);
+  assert.ok(createAI('easy') instanceof RandomAI);
+  assert.ok(createAI('normal') instanceof HuntTargetAI);
+  assert.ok(createAI('hard') instanceof ProbabilityAI);
+  assert.throws(() => createAI('impossible'), /Unknown difficulty/);
+});
+
+test('every difficulty decides only from shot results, not the hidden layout', () => {
+  const a = boardWith([['destroyer', 0, 0, HORIZONTAL], ['carrier', 9, 5, HORIZONTAL]]);
+  const b = boardWith([['destroyer', 0, 0, HORIZONTAL], ['carrier', 5, 9, VERTICAL]]);
+  for (const difficulty of DIFFICULTIES) {
+    const boards = [a, b].map((board) => {
+      const copy = new Board();
+      for (const s of board.ships) copy.place(s, s.cells[0][0], s.cells[0][1], Board.orientationOf(s));
+      return copy;
+    });
+    const ais = boards.map(() => createAI(difficulty, { rng: createRng(42) }));
+    let diverged = false;
+    for (let i = 0; i < 100 && !diverged; i++) {
+      const shots = ais.map((ai) => ai.nextShot());
+      assert.deepEqual(shots[0], shots[1], `${difficulty}: shot ${i} diverged before the answers differed`);
+      const results = boards.map((board, k) => board.receiveShot(shots[k].row, shots[k].col));
+      ais.forEach((ai, k) => ai.recordResult(shots[k].row, shots[k].col, results[k]));
+      diverged = JSON.stringify(results[0]) !== JSON.stringify(results[1]);
+    }
+    assert.ok(diverged, `${difficulty}: layouts never produced different answers`);
+  }
+});
+
+test('every difficulty finishes within 100 of its own shots without repeats', () => {
+  for (const difficulty of DIFFICULTIES) {
+    for (let seed = 1; seed <= 150; seed++) {
+      const { board, log } = playGame(difficulty, seed);
+      assert.ok(board.allSunk());
+      assert.ok(log.length <= 100, `${difficulty} seed ${seed}: ${log.length} shots`);
+      const keys = new Set(log.map((s) => `${s.row},${s.col}`));
+      assert.equal(keys.size, log.length, `${difficulty} seed ${seed} repeated a cell`);
+    }
+  }
+});
+
+test('hard beats normal, and normal beats easy, on average', () => {
+  const games = 300;
+  const avg = (difficulty) => {
+    let total = 0;
+    for (let seed = 1; seed <= games; seed++) total += playGame(difficulty, seed).log.length;
+    return total / games;
+  };
+  const easy = avg('easy');
+  const normal = avg('normal');
+  const hard = avg('hard');
+  assert.ok(hard < normal - 2, `hard ${hard.toFixed(1)} vs normal ${normal.toFixed(1)}`);
+  assert.ok(normal < easy * 0.75, `normal ${normal.toFixed(1)} vs easy ${easy.toFixed(1)}`);
+  console.log(`# average shots: easy ${easy.toFixed(1)}, normal ${normal.toFixed(1)}, hard ${hard.toFixed(1)}`);
+});
+
+test('hard AI targets around a hit instead of hunting elsewhere', () => {
+  const ai = new ProbabilityAI({ rng: createRng(3) });
+  const first = ai.nextShot();
+  ai.recordResult(first.row, first.col, hit);
+  const next = ai.nextShot();
+  assert.ok(adjacent(first, next), `${JSON.stringify(next)} is not next to ${JSON.stringify(first)}`);
+});
+
+test('hard AI never fires where no remaining ship could fit', () => {
+  // A lone Carrier and every shot a miss: each chosen cell must still have
+  // room for a 5-cell ship through untried cells.
+  const ai = new ProbabilityAI({ rng: createRng(4), fleetLengths: [5] });
+  const fits = (row, col) => [[0, 1], [1, 0]].some(([dr, dc]) => {
+    for (let start = -4; start <= 0; start++) {
+      let ok = true;
+      for (let i = 0; i < 5 && ok; i++) {
+        const r = row + dr * (start + i), c = col + dc * (start + i);
+        ok = r >= 0 && r < 10 && c >= 0 && c < 10 && ai.knowledgeAt(r, c) === 'unknown';
+      }
+      if (ok) return true;
+    }
+    return false;
+  });
+  const anyFit = () => [...Array(100).keys()].some((k) => fits(Math.floor(k / 10), k % 10));
+  // 20 well-spread misses rule out every Carrier position; stop once that happens.
+  for (let i = 0; anyFit(); i++) {
+    const s = ai.nextShot();
+    assert.ok(fits(s.row, s.col), `shot ${i} at ${s.row},${s.col} cannot hold the Carrier`);
+    ai.recordResult(s.row, s.col, miss);
+  }
+});
+
+test('hard AI never writes off a hit on a ship that is still afloat', () => {
+  for (let seed = 1; seed <= 500; seed++) {
+    const board = crowdedBoard(seed);
+    const ai = new ProbabilityAI({ rng: createRng(seed) });
+    while (!board.allSunk()) {
+      const { row, col } = ai.nextShot();
+      ai.recordResult(row, col, board.receiveShot(row, col));
+      for (const ship of board.ships) {
+        if (board.isSunk(ship)) continue;
+        for (const [r, c] of ship.cells) assert.notEqual(ai.knowledgeAt(r, c), 'sunk', `seed ${seed}`);
+      }
+    }
+  }
 });
