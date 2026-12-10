@@ -2,6 +2,7 @@ import { Board, placeFleetRandomly, inBounds } from './board.js';
 import { createAI, DIFFICULTIES } from './ai.js';
 import { createRng } from './rng.js';
 import { FLEET } from './ships.js';
+import { DAILY_DIFFICULTY, DAILY_RULES, dailySeed, isDailyKey } from './daily.js';
 
 export const PLACEMENT = 'placement';
 export const BATTLE = 'battle';
@@ -33,12 +34,19 @@ export class Game {
    * @param {() => number} [options.rng] random source (defaults to one built from seed)
    * @param {'easy'|'normal'|'hard'} [options.difficulty]
    * @param {'classic'|'salvo'} [options.rules] salvo: one shot per ship still afloat
+   * @param {string} [options.daily] 'YYYY-MM-DD' for that day's challenge (see Game.daily)
    */
-  constructor({ seed = null, rng = null, difficulty = 'normal', rules = CLASSIC } = {}) {
+  constructor({ seed = null, rng = null, difficulty = 'normal', rules = CLASSIC, daily = null } = {}) {
     this.#checkOptions(difficulty, rules);
+    if (daily !== null) {
+      const fixed = isDailyKey(daily) && seed === dailySeed(daily) && rng === null &&
+        difficulty === DAILY_DIFFICULTY && rules === DAILY_RULES;
+      if (!fixed) throw new Error(`Not a valid daily challenge: ${daily}`);
+    }
     this.seed = seed;
     this.rng = rng ?? (seed === null ? Math.random : createRng(seed));
-    this.initialOptions = { difficulty, rules };
+    this.daily = daily;
+    this.initialOptions = daily ? { difficulty, rules, daily } : { difficulty, rules };
     this.difficulty = difficulty;
     this.rules = rules;
     this.phase = PLACEMENT;
@@ -55,6 +63,14 @@ export class Game {
     this.ai = this.#createAI();
   }
 
+  /**
+   * The challenge for one day: everyone gets the same seed, so the same
+   * enemy fleet, with fixed difficulty and rules.
+   */
+  static daily(key) {
+    return new Game({ seed: dailySeed(key), daily: key, difficulty: DAILY_DIFFICULTY, rules: DAILY_RULES });
+  }
+
   #checkOptions(difficulty, rules) {
     if (!DIFFICULTIES.includes(difficulty)) throw new Error(`Unknown difficulty: ${difficulty}`);
     if (!RULES.includes(rules)) throw new Error(`Unknown rules: ${rules}`);
@@ -66,7 +82,7 @@ export class Game {
 
   /** Change difficulty or rules. Only allowed before the battle starts. */
   setOptions({ difficulty = this.difficulty, rules = this.rules }) {
-    if (this.phase !== PLACEMENT) return false;
+    if (this.phase !== PLACEMENT || this.daily) return false;
     this.#checkOptions(difficulty, rules);
     this.difficulty = difficulty;
     this.rules = rules;
@@ -227,7 +243,7 @@ export class Game {
     if (!data || data.version !== SAVE_VERSION || !Number.isInteger(data.seed) || !Array.isArray(data.history)) {
       throw new Error('Unrecognised save');
     }
-    const game = new Game({ seed: data.seed, difficulty: data.difficulty, rules: data.rules });
+    const game = new Game({ seed: data.seed, difficulty: data.difficulty, rules: data.rules, daily: data.daily ?? null });
     for (const action of data.history) {
       if (!game.applyAction(action)) {
         throw new Error(`Save could not be replayed at ${JSON.stringify(action)}`);

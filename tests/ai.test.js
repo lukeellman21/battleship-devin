@@ -393,3 +393,21 @@ test('hard AI never writes off a hit on a ship that is still afloat', () => {
     }
   }
 });
+
+test('observe learns a public result the same way as recordResult', () => {
+  const fleetLengths = [5, 4, 3, 3, 2];
+  const played = new ProbabilityAI({ rng: createRng(4), fleetLengths });
+  const watched = new ProbabilityAI({ rng: createRng(4), fleetLengths });
+  const board = placeFleetRandomly(new Board(), createRng(9));
+  for (let i = 0; i < 30 && !board.allSunk(); i++) {
+    const { row, col } = played.nextShot();
+    const result = board.receiveShot(row, col);
+    played.recordResult(row, col, result);
+    watched.observe(row, col, result);
+  }
+  assert.deepEqual(watched.heatMap(), played.heatMap());
+  assert.deepEqual(watched.remainingLengths, played.remainingLengths);
+  const [row, col] = [...Array(100).keys()].map((i) => [Math.floor(i / 10), i % 10]).find(([r, c]) => !watched.isUnknown(r, c));
+  assert.throws(() => watched.observe(row, col, { outcome: 'miss' }));
+  assert.throws(() => watched.observe(0, 0, { outcome: 'boom' }));
+});

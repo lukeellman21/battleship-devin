@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderBoard } from '../src/ui/render.js';
+import { renderBoard, medalItems } from '../src/ui/render.js';
+import { Board } from '../src/game/board.js';
+import { MEDALS } from '../src/game/medals.js';
 import { Game, COMPUTER } from '../src/game/game.js';
 import { createRng } from '../src/game/rng.js';
 
@@ -125,4 +127,37 @@ test('sonar scans appear in the log and on the centre cell label', async () => {
   assert.match(cells[0][0].getAttribute('aria-label'), /^A1, water, sonar: 0 ship cells nearby$/);
   assert.match(cells[1][1].className, /\bscanned\b/);
   assert.doesNotMatch(cells[2][2].className, /\bscanned\b/);
+});
+
+test('enemy intel shades cells by heat, labels them, and clears when hidden', () => {
+  const board = new Board();
+  const cells = fakeCells();
+  for (const row of cells) {
+    for (const cell of row) {
+      const props = {};
+      cell.style = {
+        setProperty: (k, v) => { props[k] = v; },
+        getPropertyValue: (k) => props[k] ?? '',
+        removeProperty: (k) => { delete props[k]; },
+      };
+    }
+  }
+  const heat = Array.from({ length: 10 }, (_, r) => Array.from({ length: 10 }, (_, c) => (r === 2 && c === 3 ? 1 : 0.25)));
+  renderBoard(cells, board, { revealShips: true, heat });
+  assert.match(cells[2][3].className, /\bheat\b/);
+  assert.equal(cells[2][3].style.getPropertyValue('--heat'), '1.00');
+  assert.equal(cells[0][0].style.getPropertyValue('--heat'), '0.25');
+  assert.equal(cells[2][3].getAttribute('aria-label'), 'D3, water, enemy intel 100%');
+
+  renderBoard(cells, board, { revealShips: true });
+  assert.doesNotMatch(cells[2][3].className, /heat/);
+  assert.equal(cells[2][3].style.getPropertyValue('--heat'), '');
+  assert.equal(cells[2][3].getAttribute('aria-label'), 'D3, water');
+});
+
+test('medal list puts earned medals first and covers every medal', () => {
+  const items = medalItems({ blitz: true, admiral: true });
+  assert.equal(items.length, MEDALS.length);
+  assert.deepEqual(items.slice(0, 2).map((m) => m.id).sort(), ['admiral', 'blitz']);
+  assert.ok(items.slice(2).every((m) => !m.earned));
 });

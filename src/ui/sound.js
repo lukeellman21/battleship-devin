@@ -97,6 +97,8 @@ const EFFECTS = {
   },
   win: (a) => [523, 659, 784, 1047].forEach((f, i) =>
     tone(a, { freq: f, type: 'triangle', at: i * 0.13, dur: i === 3 ? 0.8 : 0.22, gain: 0.08 })),
+  medal: (a) => [784, 988, 1175, 1568].forEach((f, i) =>
+    tone(a, { freq: f, type: 'sine', at: 0.05 + i * 0.07, dur: 0.35, gain: 0.05 })),
   lose: (a) => [392, 330, 262, 196].forEach((f, i) =>
     tone(a, { freq: f, to: f * 0.97, type: 'sawtooth', at: i * 0.22, dur: i === 3 ? 1 : 0.3, gain: 0.04 })),
 };

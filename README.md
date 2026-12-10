@@ -16,9 +16,14 @@ Browser-based Battleship in a green CRT sonar room, against a computer opponent 
 4. **Read the board.** A red core is a hit, a small green dot is a miss, and a crimson hull with ✕ marks is sunk. The status bar announces every shot and the **battle log** lists them all, newest first (e.g. `03 YOU B7 HIT`).
 5. **Sonar scan (once per game).** Press **Sonar scan**, then pick an enemy cell: sonar reports how many unhit ship cells are in the 3×3 area around it (a number appears on that cell), without saying where. It costs one shot: your turn in classic, one shot of your volley in salvo. It doesn't count towards accuracy. **Esc** or **Cancel scan** disarms it.
 6. **Win** by sinking all five enemy ships before the computer sinks yours. **New game** restarts at any time.
-7. **Battle replay.** After a game, **Watch replay** (or **Replay** in the header) plays it back shot by shot with both fleets shown. Play/Pause, Back, Next, the slider and 1×/2×/4× speed control it; **Exit replay** returns to your game. The last finished battle is kept in your browser.
+7. **Enemy intel.** After a game, **Enemy intel** above your board shades it as a heat map: the hotter the cell, the more the enemy's own shot results pointed at it during the battle. Your **camouflage score** (0–100) is higher when your ships sat in colder water.
+8. **Battle replay.** After a game, **Watch replay** (or **Replay** in the header) plays it back shot by shot with both fleets shown. Play/Pause, Back, Next, the slider and 1×/2×/4× speed control it; **Exit replay** returns to your game. The last finished battle is kept in your browser.
 
 Fleet (standard rules): Carrier 5, Battleship 4, Cruiser 3, Submarine 3, Destroyer 2. Ships can't overlap or leave the board, but they may touch.
+
+**Daily challenge:** **Daily** in the header starts today's challenge (by your local date). Everyone gets the same enemy fleet that day, against the Normal opponent with classic rules. Your first finished attempt each day is the one recorded; later attempts can be played but don't change it. **Share result** sends or copies a short summary with an emoji grid of the cells you fired at (🟥 sunk, 🟧 hit, 🟦 miss); cells you never fired at stay dark, so it doesn't give away the fleet.
+
+**Medals:** 11 achievements, checked when a battle ends and kept in your browser: First blood, Untouchable, Close call, Sharpshooter, Blitz, Hot streak, Sonar ace, Broadside, Admiral, Hat trick and Daily duty. The Medals panel shows what each one needs; new ones are announced in the result dialog.
 
 **Also:**
 - **Sound:** sonar pings, splashes and explosions are synthesised in the browser (no audio files). **Sound on/off** in the header mutes them.
@@ -36,6 +41,9 @@ Fleet (standard rules): Carrier 5, Battleship 4, Cruiser 3, Submarine 3, Destroy
   - `ai.js`: the computer opponents
   - `stats.js`: the service record
   - `replay.js`: steps through a saved battle for Battle replay
+  - `daily.js`: daily keys and seeds, stored daily results and the share text
+  - `medals.js`: medal rules, checked against a finished game
+  - `intel.js`: the enemy intel heat map and camouflage score
   - `rng.js`: seedable random numbers, so tests are repeatable
 - **Computer opponents** (`ai.js`). All three share one fair-play boundary: the AI never sees your board. Its only inputs are the fleet's ship lengths and the result of each of its own shots (miss, hit, or sunk plus the ship's name and length). `ai.js` doesn't import the board or game modules, and tests check that every difficulty fires the same shots against two different layouts until their answers differ.
   - *Easy:* random untried cells.
@@ -45,8 +53,11 @@ Fleet (standard rules): Carrier 5, Battleship 4, Cruiser 3, Submarine 3, Destroy
 - **Salvo and turns** (`game.js`): a turn is a volley of `shotsPerTurn(side)` shots: 1 in classic, or the side's ships afloat in salvo, counted when the volley starts.
 - **Saving** (`game.js`, `src/ui/storage.js`): every game has a seed, and the save is just the seed plus the list of accepted actions. Replaying it rebuilds the same enemy fleet, boards, AI memory and log, so no hidden state is stored separately. Corrupt, finished or unreplayable saves are discarded, and blocked or full storage never stops play.
 - **Sonar scan and replay:** `Game#playerScan` counts unhit enemy ship cells in the 3×3 area and spends one shot. The scan never reaches the AI, which still sees only its own shots. `Replay` rebuilds the battle from the same seed-plus-actions save, so position *n* is exactly the game after *n* shots or scans.
+- **Daily challenge** (`daily.js`): the local date (`YYYY-MM-DD`) is hashed (FNV-1a) into the game seed, so the same day always builds the same enemy fleet. `Game.daily(key)` fixes Normal + classic, and `Game` rejects a daily save whose seed, difficulty or rules don't match its date. The rules are open source, so a determined player could work out the day's fleet from the code; it's a friendly challenge, not a competition.
+- **Enemy intel** (`intel.js`): replays the computer's shots from the battle log into a fresh probability tracker (the Hard AI's model, via `ProbabilityAI#observe` and `#heatMap`) and averages its ship-likelihood map from before each enemy shot. It uses only the computer's public results, and tests check the map is identical when everything else is stripped from the log. It is computed after the game and never feeds back into the AI. For Easy and Normal it shows what those results implied, not what that AI was thinking.
+- **Medals** (`medals.js`): each medal is a rule over the finished game and the updated service record. Earned medals are stored as `{ id: true }`; unknown or corrupt entries are dropped.
 - **Stats** (`src/game/stats.js`): pure functions that add a finished game to the record and clean up anything invalid read back from storage.
-- **Tests:** `npm test` (Node's built-in test runner, Node 20+). The tests cover board rules, game flow, classic and salvo turns, sonar scans, battle replays, saving and replaying, storage failures, stats, rendering helpers, the theme's non-blocking overlays, and every AI's fairness and targeting over hundreds of simulated games. In every simulated game each AI sinks the fleet within 100 of its own shots. They run in GitHub Actions on every push and pull request. The page was also played end to end with scripted taps in Playwright WebKit (iPhone 13 emulation) and Chrome (Pixel 7 emulation); real devices weren't tested.
+- **Tests:** `npm test` (Node's built-in test runner, Node 20+). The tests cover board rules, game flow, classic and salvo turns, sonar scans, battle replays, daily seeds and results, medals, enemy intel, saving and replaying, storage failures, stats, rendering helpers, the theme's non-blocking overlays, and every AI's fairness and targeting over hundreds of simulated games. In every simulated game each AI sinks the fleet within 100 of its own shots. They run in GitHub Actions on every push and pull request. The page was also played end to end with scripted taps in Playwright WebKit (iPhone 13 emulation) and Chrome (Pixel 7 emulation); real devices weren't tested.
 - **Deployment:** `.github/workflows/pages.yml` runs the tests, then publishes the site to GitHub Pages on every push to `main`.
 
 ## Run locally
